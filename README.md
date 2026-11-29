@@ -22,9 +22,11 @@ To run the scaffold on Node 24 or later:
 
 ```sh
 npm run typecheck
-npm run check:fixtures
+npm test
 npm run dev
 ```
+
+`npm test` currently checks the structure of the independent golden fixtures. It does not compare them with a zone rule; that behavior will be tested when the rule is implemented in task 3.1.
 
 Open `http://127.0.0.1:5173` for the client or `http://127.0.0.1:4317/api/health` for the service. The service creates an ignored local SQLite file under `data/` and checks the connection, but creates no application schema. On Node 24.5, `node:sqlite` and TypeScript stripping may print experimental warnings. Fixture math and expectations are documented in [fixtures/README.md](fixtures/README.md).
 

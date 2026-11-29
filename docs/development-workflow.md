@@ -22,4 +22,4 @@ GitDiagram is a review aid. Its overview may omit details, and its availability 
 
 In Codex desktop, select the named OpenSpec skill from Skills. In Codex CLI or IDE, use `$openspec-explore`, `$openspec-propose`, `$openspec-apply-change`, and `$openspec-archive-change`. The committed project-local skills are under `.agents/skills/`; `npm ci` installs the pinned CLI used by the npm scripts. Use `npm run spec:status` to resume an active change and `npm run spec:validate` to check its structure.
 
-The active change is `btc-1h-vertical-slice`. Its planning artifacts cover the six acceptance scenarios from the [roadmap](roadmap.md). The scaffold and independent fixtures are the first implementation tasks; CI and all runtime behavior checks remain separate tasks within that change.
+The active change is `btc-1h-vertical-slice`. Its planning artifacts cover the six acceptance scenarios from the [roadmap](roadmap.md). CI currently checks fixture structure, type safety, the client build, and OpenSpec validity. Zone rule behavior and the six MVP acceptance checks remain separate tasks within that change.

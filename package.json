@@ -9,6 +9,7 @@
     "dev:service": "node --watch --experimental-strip-types src/service/main.ts",
     "dev:client": "vite --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
+    "test": "npm run check:fixtures",
     "build": "tsc --noEmit && vite build",
     "check:fixtures": "node --experimental-strip-types scripts/check-fixtures.ts",
     "spec:status": "openspec status --all",
