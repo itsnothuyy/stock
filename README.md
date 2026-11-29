@@ -2,7 +2,7 @@
 
 This is the separate development project for an independent, local, single-user crypto research terminal. The [TBChart System Atlas design](../research/tbchart-system-atlas/docs/design/index.md) is its research and design reference. The terminal will use public Binance Spot data and simulated orders; it does not reproduce TBChart's private implementation.
 
-This repository currently contains the development workflow only. No terminal service, client, database schema, or live market-data integration has been implemented.
+The first scaffold now contains a local Node service, a SQLite boundary, a pure analysis contract module, and a React/Vite client. Market-data ingestion, zone rules, charting, and application tables are still future tasks in the active OpenSpec change.
 
 ## Start here
 
@@ -18,6 +18,16 @@ npm run spec:status
 npm run spec:validate
 ```
 
-The first implementation change will be `btc-1h-vertical-slice`. In Codex desktop, select `openspec-propose` from Skills. In Codex CLI or IDE, invoke `$openspec-propose`. Its proposal must turn the six MVP checks in the roadmap into observable scenarios before implementation begins.
+To run the scaffold on Node 24 or later:
+
+```sh
+npm run typecheck
+npm run check:fixtures
+npm run dev
+```
+
+Open `http://127.0.0.1:5173` for the client or `http://127.0.0.1:4317/api/health` for the service. The service creates an ignored local SQLite file under `data/` and checks the connection, but creates no application schema. On Node 24.5, `node:sqlite` and TypeScript stripping may print experimental warnings. Fixture math and expectations are documented in [fixtures/README.md](fixtures/README.md).
+
+The active OpenSpec change is `btc-1h-vertical-slice`. Its proposal turns the six MVP checks in the roadmap into observable scenarios; the remaining tasks implement and verify them. Use `$openspec-apply-change` in Codex for implementation work.
 
 The Atlas lives alongside this repository in the current workspace. Its links are local planning references. Each approved OpenSpec change must state the behavior it needs inside this repository so that the implementation does not depend on the Atlas directory at runtime.
