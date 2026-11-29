@@ -4,6 +4,22 @@ This is the separate development project for an independent, local, single-user 
 
 The project contains a local Node service, a versioned SQLite storage boundary, a pure analysis contract module, and a React/Vite client. The BTCUSDT/1h REST backfill boundary is implemented; WebSocket reconciliation, zone rules, and charting are later tasks in the active OpenSpec change.
 
+The service files are grouped by responsibility:
+
+```text
+src/service/
+├── main.ts                    # Local HTTP service entry point
+├── market-data/
+│   ├── backfill.ts            # Bounded REST backfill coordinator
+│   ├── binance-rest.ts        # Public Binance HTTP adapter
+│   └── kline-validation.ts    # Pure kline validation and normalization
+└── storage/
+    ├── candle-store.ts        # Current candle and revision reads/writes
+    ├── migrations.ts          # Versioned SQLite schema
+    ├── series-quality.ts      # Series quality reads/writes
+    └── sqlite.ts              # Database open and migration boundary
+```
+
 ## Start here
 
 1. Read the [roadmap](docs/roadmap.md) for the MVP gate and later milestones.

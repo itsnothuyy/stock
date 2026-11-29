@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { backfillClosedHours } from "../src/service/backfill.ts";
-import type { KlineFetch } from "../src/service/binance-rest.ts";
-import { getCurrentCandle, listCandleRevisions } from "../src/service/candle-store.ts";
-import { HOUR_MS } from "../src/service/kline-validation.ts";
-import { getSeriesQuality } from "../src/service/series-quality.ts";
-import { openDatabase } from "../src/service/sqlite.ts";
+import { backfillClosedHours } from "../src/service/market-data/backfill.ts";
+import type { KlineFetch } from "../src/service/market-data/binance-rest.ts";
+import { getCurrentCandle, listCandleRevisions } from "../src/service/storage/candle-store.ts";
+import { HOUR_MS } from "../src/service/market-data/kline-validation.ts";
+import { getSeriesQuality } from "../src/service/storage/series-quality.ts";
+import { openDatabase } from "../src/service/storage/sqlite.ts";
 
 const START = Date.UTC(2024, 0, 1);
 const NOW = START + 4 * HOUR_MS + 10_000;

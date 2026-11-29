@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { resolve } from "node:path";
-import { openDatabase } from "./sqlite.ts";
+import { openDatabase } from "./storage/sqlite.ts";
 
 const host = "127.0.0.1";
 const port = 4317;

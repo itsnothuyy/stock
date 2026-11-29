@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { appendCandleRevision, getCurrentCandle, type StoredCandleRevision, type VerifiedCandleInput } from "./candle-store.ts";
+import { appendCandleRevision, getCurrentCandle, type StoredCandleRevision, type VerifiedCandleInput } from "../storage/candle-store.ts";
 import { BinanceBodyError, BinanceHttpError, fetchKlinePage, retryAfterMs, type KlineFetch } from "./binance-rest.ts";
 import { canonicalDecimal, HOUR_MS, InvalidKlineError, klineOpenTime, normalizeRestKline } from "./kline-validation.ts";
-import { getSeriesQuality, setSeriesQuality, type SeriesQuality, type SeriesStatus } from "./series-quality.ts";
+import { getSeriesQuality, setSeriesQuality, type SeriesQuality, type SeriesStatus } from "../storage/series-quality.ts";
 
 const MAX_PAGE_SIZE = 1_000;
 const MAX_PAGES = 5;

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { VerifiedCandleInput } from "./candle-store.ts";
+import type { VerifiedCandleInput } from "../storage/candle-store.ts";
 
 export const HOUR_MS = 3_600_000;
 
