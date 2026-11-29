@@ -2,7 +2,7 @@
 
 This is the separate development project for an independent, local, single-user crypto research terminal. The [TBChart System Atlas design](../research/tbchart-system-atlas/docs/design/index.md) is its research and design reference. The terminal will use public Binance Spot data and simulated orders; it does not reproduce TBChart's private implementation.
 
-The first scaffold now contains a local Node service, a SQLite boundary, a pure analysis contract module, and a React/Vite client. Market-data ingestion, zone rules, charting, and application tables are still future tasks in the active OpenSpec change.
+The project contains a local Node service, a versioned SQLite storage boundary, a pure analysis contract module, and a React/Vite client. Market-data ingestion, zone rules, and charting are still future tasks in the active OpenSpec change.
 
 ## Start here
 
@@ -26,9 +26,9 @@ npm test
 npm run dev
 ```
 
-`npm test` currently checks the structure of the independent golden fixtures. It does not compare them with a zone rule; that behavior will be tested when the rule is implemented in task 3.1.
+`npm test` checks the structure of the independent golden fixtures and uses temporary SQLite files to test migrations and candle revisions. It does not compare fixtures with a zone rule; that behavior will be tested when the rule is implemented in task 3.1.
 
-Open `http://127.0.0.1:5173` for the client or `http://127.0.0.1:4317/api/health` for the service. The service creates an ignored local SQLite file under `data/` and checks the connection, but creates no application schema. On Node 24.5, `node:sqlite` and TypeScript stripping may print experimental warnings. Fixture math and expectations are documented in [fixtures/README.md](fixtures/README.md).
+Open `http://127.0.0.1:5173` for the client or `http://127.0.0.1:4317/api/health` for the service. The service creates an ignored local SQLite file under `data/`, migrates it to schema v1 before listening, and checks the connection. On Node 24.5, `node:sqlite` and TypeScript stripping may print experimental warnings. Fixture math and expectations are documented in [fixtures/README.md](fixtures/README.md).
 
 The active OpenSpec change is `btc-1h-vertical-slice`. Its proposal turns the six MVP checks in the roadmap into observable scenarios; the remaining tasks implement and verify them. Use `$openspec-apply-change` in Codex for implementation work.
 

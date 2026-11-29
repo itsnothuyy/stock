@@ -1,4 +1,4 @@
-name: Verify scaffold and fixture structure
+name: Verify Atlas scaffold and storage
 
 on:
   pull_request:
@@ -22,7 +22,7 @@ jobs:
       - run: node --version && npm --version
       - run: npm ci
       - run: npm run typecheck
-      - name: Check golden fixture structure (zone rule not yet implemented)
+      - name: Run fixture structure and SQLite migration tests
         run: npm test
       - run: npm run build
       - run: npm run spec:validate -- --strict
