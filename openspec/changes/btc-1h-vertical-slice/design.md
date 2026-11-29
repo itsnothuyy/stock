@@ -1,0 +1,72 @@
+# Design
+
+## Context
+
+See `proposal.md` for the milestone rationale and the four capability specs for required behavior. The project has workflow files but no terminal runtime, database, or API yet. The read-only Atlas references are `../research/tbchart-system-atlas/docs/design/architecture.md`, `market-data.md`, and `rules.md` (paths relative to the project root). This design selects the BTCUSDT/1h path through their existing boundaries.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Make one public Binance Spot series flow through validation, durable storage, a pure rule, versioned publication, and a browser chart.
+- Make every result traceable to venue, source candle revision, rule version, and the close when it became knowable.
+- Make restart and historical correction behavior demonstrable with controlled feeds and real SQLite.
+
+**Non-Goals:**
+
+- Compute or display pressure in this change. The zone behavior remains the `structure-pressure-v1` zone behavior, so later pressure output does not redefine existing zones.
+- Add scanner scheduling, top-50 ranking, alerts, paper orders, drawing tools, or Point & Figure.
+- Tune the research thresholds or claim trading performance.
+
+## Decisions
+
+### 1. Preserve the Atlas runtime boundaries
+
+Use a local Node service for the Binance public-data adapter, ingestion, SQLite transactions, replay coordinator, and local API. Use a pure TypeScript analysis module that accepts ordered committed candles and explicit rule configuration, then returns zone events and resumable state. It imports no storage, network, React, or chart code. A React client reads the service and renders the chart. This allows fixtures to test the rule without reproducing service behavior. **Alternative considered:** combine rule and chart state in the client; that would make restart, correction, and independent testing depend on an open browser.
+
+The following is the **intended architecture**, not evidence that these components have been implemented. Each edge must later be checked against code and the corresponding tests.
+
+```mermaid
+flowchart LR
+    B[Public Binance Spot REST and WebSocket] --> I[Local Node ingest and REST reconciliation]
+    I --> C[(SQLite candle revisions)]
+    C --> P[Node replay coordinator]
+    P --> R[Pure TypeScript zone rule]
+    R --> P
+    P --> G[(SQLite checkpoints and projection generations)]
+    C --> A[Local read API and SSE]
+    G --> A
+    I -. provisional candle preview .-> A
+    A --> V[React candle and zone chart]
+```
+
+### 2. Give candles one identity and keep source observations
+
+The candle key is `(venue=BINANCE_SPOT, symbol=BTCUSDT, interval=1h, openTimeMs)` with integer UTC milliseconds. Persist `closeTimeMs`, decimal-string OHLCV, `closed`, source, `observedAtMs`, revision, and raw-response hash or equivalent source evidence. A `candles` current-row table supports reads; an append-only candle revision archive retains the old and new normalized values. The analysis epoch starts after at least 400 chronological closed bars, and archived bars from that epoch remain replayable even if a later hot cache is pruned. **Alternative considered:** overwrite a bar in place; that loses correction provenance and cannot explain changed zone events.
+
+### 3. Treat WebSocket close as a hint, then reconcile with REST
+
+Backfill bounded public REST pages oldest first. Reject misaligned, invalid, or noncontiguous rows and expose quality `gap` or another failure status. An `x=false` WebSocket kline is preview state only. An `x=true` update schedules a settled REST read for that closed interval; commit in SQLite only after REST identity and values pass validation. If REST is unavailable, keep the close pending and analysis at the last verified bar. On reconnect, fetch from the last committed open through the latest completed interval to fill gaps and detect corrections. Handle request weights and throttling without publishing stale data as current. **Alternative considered:** commit the WebSocket close immediately; this can differ from the later authoritative historical bar and change analysis silently.
+
+### 4. Keep the Atlas zone rule causal and versioned
+
+Implement the zone portion of `structure-pressure-v1`: strict pivots with three bars on each side; 14-period arithmetic true-range ATR; the previous 20 bars' median base volume; support/resistance bands from the pivot wick to body edge; maximum width `1.5 × ATR_at_pivot`; confirmation displacement `0.25 × ATR` and volume at least `1.2 ×` prior median; eight-bar candidate lifetime; invalidation by a close strictly beyond the wick edge by `0.10 × ATR`; and later overlap touch without same-bar confirm-and-touch. Zero or unavailable ATR rejects a candidate; zero prior volume median makes confirmation unavailable. Keep the Atlas event ordering and inclusive confirmation versus strict invalidation boundaries. An event records `pivotOpenTimeMs` separately from `effectiveCloseTimeMs`, plus zone identity, action, rule version, source bar revision, and projection generation. Events never use an unfinished or future bar. Golden expectations are authored independently of the implementation. **Alternative considered:** copy the Atlas reference model as the implementation or derive expected fixtures from new code; either would make a shared mistake harder to detect.
+
+### 5. Replay from valid checkpoints and publish atomically
+
+Persist a checkpoint every 256 processed closes with all live candidates and confirmed zones, their identities and geometry, warm-up bars and revisions needed by the rule, last processed close, rule version, input fingerprint, and analysis epoch. On correction, choose the newest valid checkpoint strictly before the earliest changed bar, then replay archived revisions to the latest verified close; otherwise replay from the epoch. A rule-version change starts a separate generation and replays from that epoch. Persist the replacement projection, mark the prior generation superseded, and move the current-generation pointer in one transaction. Publish a `projection.rebuilt` event only after that transaction commits. If required history is missing, mark the series rebuilding with the missing range and expose no partial projection as current. **Alternative considered:** recalculate only the changed bar or mutate existing zone rows; both can leave dependent later events inconsistent and erase the audit trail.
+
+### 6. Serve a versioned snapshot and ordered local events
+
+Expose read-only `GET /api/candles` and `GET /api/zones` for the fixed pair and an SSE `GET /api/events` for preview, committed-bar, quality, and rebuilt-projection notifications. Return the current projection generation and a monotonic event sequence with snapshots. The React client fetches a snapshot, subscribes from its sequence, and refetches on a sequence gap or reconnect. It swaps zone overlays by generation; chart time conversion from UTC milliseconds to chart seconds stays in the chart adapter. Show provisional candles distinctly and never infer an analytical event from them. Bind the service to `127.0.0.1`, serve the client from the same origin, and omit permissive CORS headers. **Alternative considered:** append SSE events directly into chart state without a snapshot or generation check; reconnects and corrections would leave stale or mixed overlays.
+
+## Risks / Trade-offs
+
+- **REST reconciliation adds close latency or stalls during outages** → Surface pending, stale, gap, or rate-limited quality and keep the last verified projection; do not promote a close hint to analytical input.
+- **Replay may require more archived history than the hot query window holds** → Retain normalized revisions from the analysis epoch, validate checkpoint fingerprints, and report a missing range when replay cannot complete.
+- **A zone can appear visually at an earlier pivot time than it was knowable** → Keep `effectiveCloseTimeMs` as the publication time and show the pivot time separately with a visible recognition time.
+- **Thresholds may produce noisy structures in real markets** → Treat them as research defaults and verify deterministic behavior; assessing trading utility is outside this milestone.
+
+## Migration Plan
+
+There is no existing terminal data or public API to migrate. The later implementation change will create the local schema and backfill a fresh BTCUSDT/1h analysis epoch. A failed deployment can be rolled back by stopping the local service and restoring the prior local database backup; no external state is written. This proposal itself changes only OpenSpec planning files.
