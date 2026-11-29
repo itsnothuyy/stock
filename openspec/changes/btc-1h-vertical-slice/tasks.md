@@ -7,7 +7,7 @@ These checkboxes track implementation work. No MVP acceptance check is complete 
 - [x] 1.1 Create the Node, TypeScript, SQLite, and React project scaffold with separate service, pure analysis, and client modules; verify install, typecheck, and the local development startup command run.
 - [x] 1.2 Author independent BTCUSDT/1h golden fixtures and expected zone events for strict pivots, causal recognition, confirmation, touch, invalidation, expiry, equal extremes, zero-volume median, and unfinished bars; verify fixture inputs and expected outputs are reviewed without generating them from the implementation. [MVP-2, MVP-3]
 - [ ] 1.3 Configure CI for typecheck, automated tests, and build once those commands exist; verify the same commands pass locally and in CI.
-- [ ] 1.4 Reauthenticate GitHub CLI, review tracked files for public disclosure, create the Atlas Terminal public GitHub remote, and verify `git remote -v` and a successful push before the first code checkpoint.
+- [x] 1.4 Reauthenticate GitHub CLI, review tracked files for public disclosure, create the Atlas Terminal public GitHub remote, and verify `git remote -v` and a successful push before the first code checkpoint.
 
 ## 2. Closed-candle ingest and persistence
 
