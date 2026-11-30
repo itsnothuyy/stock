@@ -309,6 +309,27 @@ test("reconnect overlaps the last verified bar, fills missed hours, and records 
   });
 });
 
+test("connections that open then close before catch-up keep exponential reconnect backoff", async () => {
+  await withDatabase(async (db) => {
+    await seed(db, 1);
+    const clock = new FakeClock(START + 2 * HOUR_MS + 30_000);
+    const { coordinator, sockets } = setup(db, clock, feed([]));
+    sockets[0].open();
+    sockets[0].close();
+    await clock.advanceTo(clock.now() + 999);
+    assert.equal(sockets.length, 1);
+    await clock.advanceTo(clock.now() + 1);
+    assert.equal(sockets.length, 2);
+    sockets[1].open();
+    sockets[1].close();
+    await clock.advanceTo(clock.now() + 1_999);
+    assert.equal(sockets.length, 2);
+    await clock.advanceTo(clock.now() + 1);
+    assert.equal(sockets.length, 3);
+    await coordinator.stop();
+  });
+});
+
 test("429 Retry-After and 418 fallback delay retries", async () => {
   for (const status of [429, 418]) {
     await withDatabase(async (db) => {

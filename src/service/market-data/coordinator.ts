@@ -83,7 +83,6 @@ export class MarketDataCoordinator {
     this.socket = socket;
     socket.on("open", () => {
       if (this.stopped || this.socket !== socket) return;
-      this.reconnects = 0;
       this.log("WebSocket connected; starting REST catch-up");
       this.queuePump(0);
     });
@@ -243,6 +242,7 @@ export class MarketDataCoordinator {
     }
     this.continuationOpenTimeMs = null;
     this.failures = 0;
+    if (this.socket !== null && result.quality.status === "current") this.reconnects = 0;
     if (result.quality.status === "current" && this.pending.size === 0) this.postRunDueMs = null;
     this.scheduleNextPending();
   }
