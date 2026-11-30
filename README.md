@@ -2,7 +2,7 @@
 
 This is the separate development project for an independent, local, single-user crypto research terminal. The [TBChart System Atlas design](../research/tbchart-system-atlas/docs/design/index.md) is its research and design reference. The terminal will use public Binance Spot data and simulated orders; it does not reproduce TBChart's private implementation.
 
-The project contains a local Node service, a versioned SQLite storage boundary, a pure analysis contract module, and a React/Vite client. The BTCUSDT/1h REST backfill boundary is implemented; WebSocket reconciliation, zone rules, and charting are later tasks in the active OpenSpec change.
+The project contains a local Node service, a versioned SQLite storage boundary, a pure analysis contract module, and a React/Vite client. BTCUSDT/1h REST backfill and WebSocket close-hint reconciliation are implemented. Zone rules and charting are later tasks in the active OpenSpec change.
 
 The service files are grouped by responsibility:
 
@@ -10,9 +10,14 @@ The service files are grouped by responsibility:
 src/service/
 ├── main.ts                    # Local HTTP service entry point
 ├── market-data/
-│   ├── backfill.ts            # Bounded REST backfill coordinator
+│   ├── backfill.ts            # Bounded REST fetch, validation, and persistence
 │   ├── binance-rest.ts        # Public Binance HTTP adapter
-│   └── kline-validation.ts    # Pure kline validation and normalization
+│   ├── binance-stream.ts      # Public WebSocket and message parser
+│   ├── coordinator.ts         # Preview, close hints, retry, reconnect, watchdog
+│   ├── kline-validation.ts    # Pure REST kline validation and normalization
+│   ├── mode.ts                # Offline switch
+│   ├── sync-once.ts           # Manual one-shot REST command
+│   └── sync-range.ts          # Shared catch-up starting range
 └── storage/
     ├── candle-store.ts        # Current candle and revision reads/writes
     ├── migrations.ts          # Versioned SQLite schema
@@ -44,9 +49,11 @@ npm test
 npm run dev
 ```
 
-`npm test` checks the structure of the independent golden fixtures and uses temporary SQLite files to test migrations, candle revisions, and controlled REST backfill. It does not compare fixtures with a zone rule; that behavior will be tested when the rule is implemented in task 3.1.
+`npm run dev` starts the local service and client. The service connects to the public Binance BTCUSDT/1h stream and performs REST catch-up in the background; remote failures are logged while the SQLite health endpoint remains available. To work without network access, use `ATLAS_MARKET_DATA=off npm run dev`. To run one bounded REST sync manually, **stop the service first**, then run `npm run sync:once`; the command refuses to run while port 4317 responds. It prints quality, verified hours, revision changes, and a continuation cursor when more history remains. Each run requests at most five pages. No API key is needed.
 
-The exported `backfillClosedHours` service function requests bounded public Binance Spot pages and records only validated, closed candles. It accepts an injected clock and HTTP client for deterministic tests. It is not called on service startup; task 2.3 will integrate it with close-hint reconciliation and reconnect catch-up. A separate live endpoint smoke test is task 5.3.
+`npm test` checks the structure of the independent golden fixtures and uses temporary SQLite files to test migrations, candle revisions, controlled REST backfill, and fake-stream coordination. It does not compare fixtures with a zone rule; that behavior will be tested when the rule is implemented in task 3.1.
+
+The exported `backfillClosedHours` service function requests bounded public Binance Spot pages and records only validated, closed candles. The coordinator treats WebSocket closes as hints, waits two seconds after a close, and uses REST to verify the exact hour. Unfinished updates remain memory-only previews. On reconnect or a missed hint, it resumes from the stored quality watermark with an overlap to detect corrections. A separate live endpoint smoke test is task 5.3.
 
 Open `http://127.0.0.1:5173` for the client or `http://127.0.0.1:4317/api/health` for the service. The service creates an ignored local SQLite file under `data/`, migrates it to schema v1 before listening, and checks the connection. On Node 24.5, `node:sqlite` and TypeScript stripping may print experimental warnings. Fixture math and expectations are documented in [fixtures/README.md](fixtures/README.md).
 

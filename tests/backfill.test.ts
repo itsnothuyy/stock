@@ -66,6 +66,9 @@ test("oldest-first pages store four closed UTC candles and survive database reop
     });
     assert.equal(result.fetchedCount, 4);
     assert.equal(result.revisionsAdded, 4);
+    assert.deepEqual(result.validatedOpenTimeMs, [0, 1, 2, 3].map((hour) => START + hour * HOUR_MS));
+    assert.deepEqual(result.revisionChanges.map(({ openTimeMs, previousRevision, revision }) => [openTimeMs, previousRevision, revision]),
+      [0, 1, 2, 3].map((hour) => [START + hour * HOUR_MS, null, 1]));
     assert.equal(result.pagesRequested, 2);
     assert.equal(result.nextOpenTimeMs, null);
     assert.equal(result.quality.status, "current");
@@ -106,11 +109,14 @@ test("refetch is idempotent across decimal formatting and a changed close append
     const repeat = controlledPages([[kline(0, { open: "100.000", high: "105", low: "095.0", close: "101", volume: "0" }), kline(1)]]);
     const unchanged = await backfillClosedHours(database, { fromOpenTimeMs: START, throughOpenTimeMs: START + HOUR_MS, nowMs: START + 2 * HOUR_MS, fetchImpl: repeat.fetchImpl });
     assert.equal(unchanged.revisionsAdded, 0);
+    assert.deepEqual(unchanged.validatedOpenTimeMs, [START, START + HOUR_MS]);
+    assert.deepEqual(unchanged.revisionChanges, []);
     assert.equal(listCandleRevisions(database, identity(0)).length, 1);
 
     const correction = controlledPages([[kline(0, { close: "102", volume: "0" }), kline(1)]]);
     const revised = await backfillClosedHours(database, { fromOpenTimeMs: START, throughOpenTimeMs: START + HOUR_MS, nowMs: START + 2 * HOUR_MS, fetchImpl: correction.fetchImpl });
     assert.equal(revised.revisionsAdded, 1);
+    assert.deepEqual(revised.revisionChanges, [{ openTimeMs: START, previousRevision: 1, revision: 2 }]);
     assert.equal(revised.quality.status, "current");
     assert.deepEqual(listCandleRevisions(database, identity(0)).map((row) => [row.revision, row.close]), [[1, "101"], [2, "102"]]);
     assert.equal(getCurrentCandle(database, identity(0))?.revision, 2);

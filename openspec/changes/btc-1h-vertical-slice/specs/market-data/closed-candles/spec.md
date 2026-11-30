@@ -32,6 +32,22 @@ The system SHALL keep an unfinished candle out of committed history and analysis
 - **WHEN** the market stream reports that a BTCUSDT/1h candle has closed
 - **THEN** the system commits the candle only after a closed authoritative fetch agrees with the candle identity and passes validation
 
+#### Scenario: Preview updates stay provisional
+- **WHEN** valid unfinished kline updates arrive for the same hour, including an older out-of-order update
+- **THEN** only the newest preview remains in memory and no candle revision or durable analytical event is written
+
+#### Scenario: Failed close reconciliation is retried
+- **WHEN** a close hint is followed by a REST error, empty response, or throttling response
+- **THEN** that hour remains pending, series quality is not current, and a later permitted REST fetch can verify that exact hour before clearing the hint
+
+#### Scenario: Reconnect fills missing closes
+- **WHEN** the stream disconnects or a close hint is missed while the service is running
+- **THEN** the service reconnects with bounded delay and REST catch-up starts at the earliest unresolved hour, including an overlap with the last verified candle
+
+#### Scenario: A REST correction supersedes a stored candle
+- **WHEN** reconnect catch-up returns changed values for the overlapping verified hour
+- **THEN** the original candle revision remains readable and the current candle points to the new REST revision; derived-result replay remains a later requirement
+
 ### Requirement: Bad or missing data blocks affected analysis
 The system SHALL expose data-quality failures and SHALL not silently analyze across an invalid or missing candle.
 
