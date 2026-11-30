@@ -16,7 +16,8 @@ For `btc-1h-vertical-slice`, review GitDiagram after (1) ingest + SQLite, (2) pu
 
 1. Run the relevant checks and review the code diff against the active OpenSpec scenarios.
 2. Open the checkpoint PR and let the user review the code and test evidence. After that PR is merged into public `main`, open `https://gitdiagram.com/<owner>/<repo>` and use **Regenerate** to inspect the merged code. If the PR remains open, record the GitDiagram review as pending rather than using an older `main` diagram as evidence for the new code.
-3. In the milestone evidence note under `docs/evidence/`, record the diagram URL, pushed commit SHA, one concrete input-to-output path and its source/test references, and any missing or incorrect connections. Check each discrepancy against the code. Fix a real code or design mismatch; record a diagram omission as a tool limitation.
+3. Save a reviewed Mermaid export under `docs/diagrams/` as a new `<checkpoint>-<merge-sha-short>.md` file with a `mermaid` code block. Include the GitDiagram URL and full merge commit in comments, normalize export escaping, pin source links to that commit, and visually distinguish implemented and planned paths. Keep older snapshots so changes remain reviewable. See the [diagram index](diagrams/README.md).
+4. In the matching milestone evidence note under `docs/evidence/`, record the diagram URL, pushed merge commit SHA, one concrete input-to-output path and its source/test references, and any missing or incorrect connections. Check each discrepancy against the code. Fix a real code or design mismatch; record a diagram omission as a tool limitation.
 
 GitDiagram is a review aid. Its overview may omit details, and its availability does not replace executable checks or any of the six MVP acceptance criteria. If generation is unavailable, record that fact and continue code and test review; revisit the diagram at the next checkpoint.
 

@@ -1,0 +1,12 @@
+# GitDiagram review: merged PR #4
+
+Date: 2026-11-30. Source: [GitDiagram repository map](https://gitdiagram.com/itsnothuyy/stock), supplied by the user. Code snapshot: merged [PR #4](https://github.com/itsnothuyy/stock/pull/4) at `418b71a1f467641dfe04a572c075570fd475caa2`. The [reviewed Mermaid snapshot](../diagrams/btc-1h-pr4-418b71a.md) keeps this stage in the repository; its source links point to that commit. The GitDiagram URL itself may later show a newer generation.
+
+| Connection checked against code | Evidence and limit |
+| --- | --- |
+| Client health view → local service → SQLite open/migration | [Client](../../src/client/main.tsx) fetches `/api/health`; [service entry](../../src/service/main.ts) opens SQLite before listening; [database boundary](../../src/service/storage/sqlite.ts) runs the [migration](../../src/service/storage/migrations.ts). This is a health path, not a candle API. |
+| Controlled caller → REST pages → validation → candle revisions and quality | [Backfill](../../src/service/market-data/backfill.ts) calls the [Binance adapter](../../src/service/market-data/binance-rest.ts), [validator](../../src/service/market-data/kline-validation.ts), [candle store](../../src/service/storage/candle-store.ts), and [quality store](../../src/service/storage/series-quality.ts). [Controlled tests](../../tests/backfill.test.ts) exercise this path with real temporary SQLite files and injected HTTP responses. No user-facing backfill endpoint exists yet. |
+
+Corrections to the supplied map are explicit in the reviewed snapshot: the `Local user → backfill` arrow became `Controlled caller / tests → backfill`, since the service does not invoke backfill at startup or expose it through HTTP. The original map linked all nodes to mutable `main` paths; implemented nodes now link to the merge commit. Close reconciliation, structure zones, replay publication, and the candle-zone chart are marked planned because their source implementations do not exist at this commit. The SQLite schema reserves some later tables, but that is not an operational analysis path.
+
+GitDiagram does not show per-candle revision transactions, validation failure paths, gap/watermark rules, or rate-limit handling. The diagram is a review aid, not test evidence. This note records an interim PR #4 snapshot; the planned ingest + SQLite checkpoint in OpenSpec task 2.4 remains due after task 2.3 and its PR are complete and merged. The six MVP acceptance checks remain open.

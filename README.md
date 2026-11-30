@@ -26,6 +26,8 @@ src/service/
 2. Read the [development workflow](docs/development-workflow.md) before starting a change.
 3. Read [AGENTS.md](AGENTS.md) for the invariants that apply throughout the project.
 
+Reviewed GitDiagram snapshots and their source checks are indexed in [architecture diagrams](docs/diagrams/README.md). These show the code at named commits; the active OpenSpec design describes intended behavior.
+
 OpenSpec is a project-local development dependency. From this directory:
 
 ```sh
