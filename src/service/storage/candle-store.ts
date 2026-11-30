@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { CandleIdentity, ClosedCandle } from "../analysis/types.ts";
+import type { CandleIdentity, ClosedCandle } from "../../analysis/types.ts";
 
 /** The ingest adapter must validate and REST-reconcile this input before calling the store. */
 export interface VerifiedCandleInput extends Omit<ClosedCandle, "revision"> {

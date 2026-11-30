@@ -2,7 +2,23 @@
 
 This is the separate development project for an independent, local, single-user crypto research terminal. The [TBChart System Atlas design](../research/tbchart-system-atlas/docs/design/index.md) is its research and design reference. The terminal will use public Binance Spot data and simulated orders; it does not reproduce TBChart's private implementation.
 
-The project contains a local Node service, a versioned SQLite storage boundary, a pure analysis contract module, and a React/Vite client. Market-data ingestion, zone rules, and charting are still future tasks in the active OpenSpec change.
+The project contains a local Node service, a versioned SQLite storage boundary, a pure analysis contract module, and a React/Vite client. The BTCUSDT/1h REST backfill boundary is implemented; WebSocket reconciliation, zone rules, and charting are later tasks in the active OpenSpec change.
+
+The service files are grouped by responsibility:
+
+```text
+src/service/
+├── main.ts                    # Local HTTP service entry point
+├── market-data/
+│   ├── backfill.ts            # Bounded REST backfill coordinator
+│   ├── binance-rest.ts        # Public Binance HTTP adapter
+│   └── kline-validation.ts    # Pure kline validation and normalization
+└── storage/
+    ├── candle-store.ts        # Current candle and revision reads/writes
+    ├── migrations.ts          # Versioned SQLite schema
+    ├── series-quality.ts      # Series quality reads/writes
+    └── sqlite.ts              # Database open and migration boundary
+```
 
 ## Start here
 
@@ -26,7 +42,9 @@ npm test
 npm run dev
 ```
 
-`npm test` checks the structure of the independent golden fixtures and uses temporary SQLite files to test migrations and candle revisions. It does not compare fixtures with a zone rule; that behavior will be tested when the rule is implemented in task 3.1.
+`npm test` checks the structure of the independent golden fixtures and uses temporary SQLite files to test migrations, candle revisions, and controlled REST backfill. It does not compare fixtures with a zone rule; that behavior will be tested when the rule is implemented in task 3.1.
+
+The exported `backfillClosedHours` service function requests bounded public Binance Spot pages and records only validated, closed candles. It accepts an injected clock and HTTP client for deterministic tests. It is not called on service startup; task 2.3 will integrate it with close-hint reconciliation and reconnect catch-up. A separate live endpoint smoke test is task 5.3.
 
 Open `http://127.0.0.1:5173` for the client or `http://127.0.0.1:4317/api/health` for the service. The service creates an ignored local SQLite file under `data/`, migrates it to schema v1 before listening, and checks the connection. On Node 24.5, `node:sqlite` and TypeScript stripping may print experimental warnings. Fixture math and expectations are documented in [fixtures/README.md](fixtures/README.md).
 

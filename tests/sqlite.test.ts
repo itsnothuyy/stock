@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { CandleIdentity } from "../src/analysis/types.ts";
-import { appendCandleRevision, getCurrentCandle, listCandleRevisions, type VerifiedCandleInput } from "../src/service/candle-store.ts";
-import { SCHEMA_VERSION } from "../src/service/migrations.ts";
-import { openDatabase } from "../src/service/sqlite.ts";
+import { appendCandleRevision, getCurrentCandle, listCandleRevisions, type VerifiedCandleInput } from "../src/service/storage/candle-store.ts";
+import { SCHEMA_VERSION } from "../src/service/storage/migrations.ts";
+import { openDatabase } from "../src/service/storage/sqlite.ts";
 
 const OPEN_TIME_MS = Date.UTC(2024, 0, 1);
 const HOUR_MS = 3_600_000;
@@ -86,8 +86,8 @@ test("a correction retains both revisions and the current pointer survives anoth
     database.close();
 
     const child = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", `
-      import { openDatabase } from './src/service/sqlite.ts';
-      import { getCurrentCandle, listCandleRevisions } from './src/service/candle-store.ts';
+      import { openDatabase } from './src/service/storage/sqlite.ts';
+      import { getCurrentCandle, listCandleRevisions } from './src/service/storage/candle-store.ts';
       const database = openDatabase(process.argv[1]);
       const identity = { venue: 'BINANCE_SPOT', symbol: 'BTCUSDT', interval: '1h', openTimeMs: ${OPEN_TIME_MS} };
       const result = { current: getCurrentCandle(database, identity), revisions: listCandleRevisions(database, identity) };
