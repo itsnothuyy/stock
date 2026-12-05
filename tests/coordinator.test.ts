@@ -12,6 +12,7 @@ import { MarketDataCoordinator, type CoordinatorClock } from "../src/service/mar
 import { HOUR_MS } from "../src/service/market-data/kline-validation.ts";
 import { isMarketDataEnabled } from "../src/service/market-data/mode.ts";
 import { assertServiceStopped, syncOnce } from "../src/service/market-data/sync-once.ts";
+import { readZoneProjection, refreshZoneProjection } from "../src/service/projection/zone-projection.ts";
 import { getCurrentCandle, listCandleRevisions } from "../src/service/storage/candle-store.ts";
 import { getSeriesQuality } from "../src/service/storage/series-quality.ts";
 import { openDatabase } from "../src/service/storage/sqlite.ts";
@@ -310,6 +311,25 @@ test("reconnect overlaps the last verified bar, fills missed hours, and records 
     assert.deepEqual(listCandleRevisions(db, identity(1)).map((row) => row.close), ["101", "102"]);
     assert.equal(getSeriesQuality(db)?.status, "current");
     assert.equal(coordinator.lastResult?.revisionChanges.length, 2);
+    await coordinator.stop();
+  });
+});
+
+test("coordinator catch-up refreshes a corrected processed candle into a new zone generation", async () => {
+  await withDatabase(async (db) => {
+    await seed(db, 399);
+    assert.equal(refreshZoneProjection(db, START + 400 * HOUR_MS + 1).generation, 1);
+    const clock = new FakeClock(START + 400 * HOUR_MS + 30_000);
+    const { coordinator, sockets } = setup(
+      db, clock, feed([], (hour) => kline(hour, hour === 399 ? "102" : "101")),
+      () => { refreshZoneProjection(db, clock.now()); },
+    );
+    sockets[0].open();
+    await clock.advanceTo(clock.now());
+    assert.equal(getCurrentCandle(db, identity(399))?.revision, 2);
+    assert.equal(readZoneProjection(db).generation, 2);
+    assert.equal(readZoneProjection(db).status, "ready");
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type = 'projection.rebuilt'").get()?.count, 1);
     await coordinator.stop();
   });
 });

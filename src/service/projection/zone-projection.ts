@@ -4,7 +4,7 @@ import { advanceZoneRule, createZoneRuleState, type ZoneRuleState } from "../../
 import type { ZoneEvent } from "../../analysis/types.ts";
 import { canonicalDecimal } from "../market-data/kline-validation.ts";
 import { listCurrentCandles, type StoredCandleRevision } from "../storage/candle-store.ts";
-import { getSeriesQuality } from "../storage/series-quality.ts";
+import { getSeriesQuality, setSeriesQuality } from "../storage/series-quality.ts";
 
 const HOUR_MS = 3_600_000;
 const MIN_EPOCH_BARS = 400;
@@ -38,6 +38,13 @@ interface EventRow {
   sourceRevision: number;
 }
 
+interface CheckpointRow {
+  lastProcessedCloseTimeMs: number;
+  analysisStartOpenTimeMs: number;
+  inputFingerprint: string;
+  stateJson: string;
+}
+
 export interface StoredZoneEvent extends ZoneEvent {
   eventKey: string;
   eventOrdinal: number;
@@ -66,6 +73,26 @@ function readProgress(database: DatabaseSync): ProgressRow | undefined {
   `).get(VENUE, SYMBOL, INTERVAL, RULE_VERSION) as unknown as ProgressRow | undefined;
 }
 
+function readHead(database: DatabaseSync): number | undefined {
+  const row = database.prepare(`
+    SELECT current_generation AS currentGeneration FROM projection_heads
+    WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ?
+  `).get(VENUE, SYMBOL, INTERVAL, RULE_VERSION) as { currentGeneration: number } | undefined;
+  return row?.currentGeneration;
+}
+
+function readEventRows(database: DatabaseSync, generation: number): EventRow[] {
+  return database.prepare(`
+    SELECT event_key AS eventKey, event_ordinal AS eventOrdinal,
+      pivot_open_time_ms AS pivotOpenTimeMs, side, action,
+      effective_close_time_ms AS effectiveCloseTimeMs, lower, upper,
+      source_open_time_ms AS sourceOpenTimeMs, source_revision AS sourceRevision
+    FROM zone_events
+    WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ? AND generation = ?
+    ORDER BY event_ordinal ASC
+  `).all(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation) as unknown as EventRow[];
+}
+
 /** Only a ready generation is exposed as a current projection. */
 export function readZoneProjection(database: DatabaseSync): ZoneProjection {
   const progress = readProgress(database);
@@ -84,23 +111,11 @@ export function readZoneProjection(database: DatabaseSync): ZoneProjection {
     return { ...base, status: "rebuilding", events: [] };
   }
 
-  const head = database.prepare(`
-    SELECT current_generation AS currentGeneration FROM projection_heads
-    WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ?
-  `).get(VENUE, SYMBOL, INTERVAL, RULE_VERSION) as { currentGeneration: number } | undefined;
-  if (head?.currentGeneration !== progress.generation) {
+  if (readHead(database) !== progress.generation) {
     throw new Error("Projection head and progress generation disagree");
   }
 
-  const rows = database.prepare(`
-    SELECT event_key AS eventKey, event_ordinal AS eventOrdinal,
-      pivot_open_time_ms AS pivotOpenTimeMs, side, action,
-      effective_close_time_ms AS effectiveCloseTimeMs, lower, upper,
-      source_open_time_ms AS sourceOpenTimeMs, source_revision AS sourceRevision
-    FROM zone_events
-    WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ? AND generation = ?
-    ORDER BY event_ordinal ASC
-  `).all(VENUE, SYMBOL, INTERVAL, RULE_VERSION, progress.generation) as unknown as EventRow[];
+  const rows = readEventRows(database, progress.generation);
   if (rows.length !== progress.eventCount || rows.some((row, index) => row.eventOrdinal !== index + 1)) {
     throw new Error("Projection event count or order disagrees with progress");
   }
@@ -190,6 +205,227 @@ function eventKey(event: ZoneEvent, generation: number): string {
   ])).digest("hex");
 }
 
+function readCheckpoints(database: DatabaseSync, generation: number): CheckpointRow[] {
+  return database.prepare(`
+    SELECT last_processed_close_time_ms AS lastProcessedCloseTimeMs,
+      analysis_start_open_time_ms AS analysisStartOpenTimeMs,
+      input_fingerprint AS inputFingerprint, state_json AS stateJson
+    FROM analysis_checkpoints
+    WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ? AND generation = ?
+    ORDER BY last_processed_close_time_ms ASC
+  `).all(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation) as unknown as CheckpointRow[];
+}
+
+function firstMissingOpen(candles: StoredCandleRevision[], epoch: number, through: number): number | null {
+  let expected = epoch;
+  for (const candle of candles) {
+    if (candle.openTimeMs !== expected) return expected;
+    expected += HOUR_MS;
+  }
+  return expected <= through ? expected : null;
+}
+
+function withholdForGap(database: DatabaseSync, missingOpenTimeMs: number, throughOpenTimeMs: number, updatedAtMs: number): ZoneProjection {
+  const quality = getSeriesQuality(database);
+  const nextKnown = database.prepare(`
+    SELECT MIN(open_time_ms) AS nextOpen FROM candles
+    WHERE venue = ? AND symbol = ? AND interval = ? AND open_time_ms > ? AND open_time_ms <= ?
+  `).get(VENUE, SYMBOL, INTERVAL, missingOpenTimeMs, throughOpenTimeMs) as { nextOpen: number | null };
+  setSeriesQuality(database, {
+    status: "gap",
+    lastVerifiedCloseTimeMs: missingOpenTimeMs === 0 ? null : missingOpenTimeMs - 1,
+    missingFromOpenTimeMs: missingOpenTimeMs,
+    missingToOpenTimeMs: (nextKnown.nextOpen ?? throughOpenTimeMs + HOUR_MS) - HOUR_MS,
+    reason: "Replay requires a missing current candle",
+    updatedAtMs,
+  });
+  if (quality?.status !== "gap") markRebuilding(database, updatedAtMs);
+  return readZoneProjection(database);
+}
+
+function validCheckpointPrefix(checkpoints: CheckpointRow[], candles: StoredCandleRevision[], epoch: number): CheckpointRow[] {
+  const valid: CheckpointRow[] = [];
+  let fingerprint = initialFingerprint(epoch);
+  let nextIndex = 0;
+  for (const checkpoint of checkpoints) {
+    const bars = (checkpoint.lastProcessedCloseTimeMs - epoch + 1) / HOUR_MS;
+    if (!Number.isSafeInteger(bars) || bars !== (valid.length + 1) * CHECKPOINT_BARS
+        || checkpoint.analysisStartOpenTimeMs !== epoch || bars > candles.length
+        || bars <= nextIndex) break;
+    while (nextIndex < bars) fingerprint = nextFingerprint(fingerprint, candles[nextIndex++]!);
+    const state = restoredState({
+      generation: 0, analysisStartOpenTimeMs: epoch,
+      lastProcessedCloseTimeMs: checkpoint.lastProcessedCloseTimeMs,
+      processedBars: bars, eventCount: 0,
+      inputFingerprint: checkpoint.inputFingerprint, stateJson: checkpoint.stateJson,
+      status: "ready",
+    });
+    if (checkpoint.inputFingerprint !== fingerprint || !state
+        || !stateMatchesStoredTail(state, candles.slice(Math.max(0, bars - 20), bars))) break;
+    valid.push(checkpoint);
+  }
+  return valid;
+}
+
+function eventFromRow(row: EventRow): ZoneEvent {
+  return {
+    identity: { venue: VENUE, symbol: SYMBOL, interval: INTERVAL,
+      pivotOpenTimeMs: row.pivotOpenTimeMs, side: row.side, ruleVersion: RULE_VERSION },
+    action: row.action, effectiveCloseTimeMs: row.effectiveCloseTimeMs,
+    lower: row.lower, upper: row.upper,
+  };
+}
+
+/**
+ * Build from a validated prefix, then switch the published generation in one transaction.
+ * The old generation and candle revisions remain immutable audit evidence.
+ */
+function replayZoneProjection(database: DatabaseSync, progress: ProgressRow, throughOpenTimeMs: number, updatedAtMs: number): ZoneProjection {
+  const epoch = progress.analysisStartOpenTimeMs;
+  const lastOldOpenTimeMs = progress.lastProcessedCloseTimeMs - HOUR_MS + 1;
+  if (throughOpenTimeMs < lastOldOpenTimeMs) return readZoneProjection(database);
+  if (readHead(database) !== progress.generation) throw new Error("Projection head and progress generation disagree");
+  const candles = listCurrentCandles(database, epoch, throughOpenTimeMs);
+  const missing = firstMissingOpen(candles, epoch, throughOpenTimeMs);
+  if (missing !== null) return withholdForGap(database, missing, throughOpenTimeMs, updatedAtMs);
+
+  const oldEvents = readEventRows(database, progress.generation);
+  if (oldEvents.length !== progress.eventCount
+      || oldEvents.some((row, index) => row.eventOrdinal !== index + 1)) {
+    throw new Error("Old projection event count or order disagrees with progress");
+  }
+  const validCheckpoints = validCheckpointPrefix(
+    readCheckpoints(database, progress.generation), candles, epoch,
+  ).filter((checkpoint) => checkpoint.lastProcessedCloseTimeMs < progress.lastProcessedCloseTimeMs);
+  const checkpoint = validCheckpoints.at(-1);
+  const prefixBars = checkpoint ? (checkpoint.lastProcessedCloseTimeMs - epoch + 1) / HOUR_MS : 0;
+  let state = checkpoint
+    ? JSON.parse(checkpoint.stateJson) as ZoneRuleState : createZoneRuleState();
+  let fingerprint = checkpoint?.inputFingerprint ?? initialFingerprint(epoch);
+  const prefixEvents = checkpoint
+    ? oldEvents.filter((row) => row.effectiveCloseTimeMs <= checkpoint.lastProcessedCloseTimeMs) : [];
+  if (prefixEvents.some((row) => row.sourceOpenTimeMs > checkpoint!.lastProcessedCloseTimeMs - HOUR_MS + 1)) {
+    throw new Error("Old projection event source is beyond the selected checkpoint");
+  }
+  let eventCount = prefixEvents.length;
+  const replayedEvents: PendingEvent[] = [];
+  const replayedCheckpoints: PendingCheckpoint[] = [];
+  for (const candle of candles.slice(prefixBars)) {
+    const step = advanceZoneRule(state, candle);
+    state = step.state;
+    fingerprint = nextFingerprint(fingerprint, candle);
+    for (const event of step.events) {
+      if (event.effectiveCloseTimeMs !== candle.closeTimeMs) {
+        throw new Error("Zone event effective close disagrees with its source candle");
+      }
+      replayedEvents.push({ event, source: candle, ordinal: ++eventCount });
+    }
+    if (state.processedBars % CHECKPOINT_BARS === 0) {
+      replayedCheckpoints.push({ closeTimeMs: candle.closeTimeMs, fingerprint, stateJson: JSON.stringify(state) });
+    }
+  }
+  const targetFingerprint = inputFingerprint(epoch, candles);
+  if (targetFingerprint !== fingerprint) throw new Error("Replay fingerprint disagrees with evaluated input");
+  const finalStateJson = JSON.stringify(state);
+  const lastProcessedCloseTimeMs = candles.at(-1)!.closeTimeMs;
+
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const lockedProgress = readProgress(database);
+    const lockedWatermark = getSeriesQuality(database)?.lastVerifiedCloseTimeMs;
+    const lockedCandles = listCurrentCandles(database, epoch, throughOpenTimeMs);
+    if (lockedProgress?.generation !== progress.generation || lockedProgress.status !== "rebuilding"
+        || readHead(database) !== progress.generation
+        || lockedWatermark !== lastProcessedCloseTimeMs
+        || !contiguous(lockedCandles, epoch, throughOpenTimeMs)
+        || inputFingerprint(epoch, lockedCandles) !== targetFingerprint) {
+      throw new Error("Replay source changed before publication; retry with current revisions");
+    }
+    const previous = database.prepare(`
+      SELECT MAX(generation) AS lastGeneration FROM projection_generations
+      WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ?
+    `).get(VENUE, SYMBOL, INTERVAL, RULE_VERSION) as { lastGeneration: number | null };
+    const generation = (previous.lastGeneration ?? 0) + 1;
+    if (!Number.isSafeInteger(generation)) throw new RangeError("Projection generation exceeds JavaScript safe integer range");
+    database.prepare(`
+      INSERT INTO projection_generations (
+        venue, symbol, interval, rule_version, generation, analysis_start_open_time_ms,
+        input_fingerprint, created_at_ms, published_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation, epoch,
+      targetFingerprint, updatedAtMs, updatedAtMs);
+    const insertEvent = database.prepare(`
+      INSERT INTO zone_events (
+        venue, symbol, interval, rule_version, generation, event_ordinal, event_key,
+        pivot_open_time_ms, side, action, effective_close_time_ms, lower, upper,
+        source_open_time_ms, source_revision
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const row of prefixEvents) {
+      const event = eventFromRow(row);
+      insertEvent.run(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation,
+        row.eventOrdinal, eventKey(event, generation), row.pivotOpenTimeMs, row.side,
+        row.action, row.effectiveCloseTimeMs, row.lower, row.upper,
+        row.sourceOpenTimeMs, row.sourceRevision);
+    }
+    for (const { event, source, ordinal } of replayedEvents) {
+      insertEvent.run(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation, ordinal,
+        eventKey(event, generation), event.identity.pivotOpenTimeMs, event.identity.side,
+        event.action, event.effectiveCloseTimeMs, event.lower, event.upper,
+        source.openTimeMs, source.revision);
+    }
+    const insertCheckpoint = database.prepare(`
+      INSERT INTO analysis_checkpoints (
+        venue, symbol, interval, rule_version, generation, last_processed_close_time_ms,
+        analysis_start_open_time_ms, input_fingerprint, state_json, created_at_ms
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const row of validCheckpoints) {
+      insertCheckpoint.run(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation,
+        row.lastProcessedCloseTimeMs, epoch, row.inputFingerprint, row.stateJson, updatedAtMs);
+    }
+    for (const row of replayedCheckpoints) {
+      insertCheckpoint.run(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation,
+        row.closeTimeMs, epoch, row.fingerprint, row.stateJson, updatedAtMs);
+    }
+    const progressUpdate = database.prepare(`
+      UPDATE projection_progress SET generation = ?, last_processed_close_time_ms = ?,
+        processed_bars = ?, event_count = ?, input_fingerprint = ?, state_json = ?,
+        status = 'ready', updated_at_ms = ?
+      WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ?
+        AND generation = ? AND status = 'rebuilding'
+    `).run(generation, lastProcessedCloseTimeMs, state.processedBars, eventCount,
+      targetFingerprint, finalStateJson, updatedAtMs, VENUE, SYMBOL, INTERVAL, RULE_VERSION,
+      progress.generation);
+    if (progressUpdate.changes !== 1) throw new Error("Replay progress changed before publication");
+    const superseded = database.prepare(`
+      UPDATE projection_generations SET superseded_at_ms = ?
+      WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ? AND generation = ?
+        AND superseded_at_ms IS NULL
+    `).run(updatedAtMs, VENUE, SYMBOL, INTERVAL, RULE_VERSION, progress.generation);
+    if (superseded.changes !== 1) throw new Error("Prior projection generation was already superseded");
+    const headUpdate = database.prepare(`
+      UPDATE projection_heads SET current_generation = ?
+      WHERE venue = ? AND symbol = ? AND interval = ? AND rule_version = ? AND current_generation = ?
+    `).run(generation, VENUE, SYMBOL, INTERVAL, RULE_VERSION, progress.generation);
+    if (headUpdate.changes !== 1) throw new Error("Projection head changed before publication");
+    database.prepare(`
+      INSERT INTO event_log (event_type, payload_json, created_at_ms)
+      VALUES ('projection.rebuilt', ?, ?)
+    `).run(JSON.stringify({
+      venue: VENUE, symbol: SYMBOL, interval: INTERVAL, ruleVersion: RULE_VERSION,
+      previousGeneration: progress.generation, generation,
+      lastProcessedCloseTimeMs,
+      replayedFromCloseTimeMs: checkpoint?.lastProcessedCloseTimeMs ?? null,
+    }), updatedAtMs);
+    database.exec("COMMIT");
+  } catch (error) {
+    if (database.isTransaction) database.exec("ROLLBACK");
+    throw error;
+  }
+  return readZoneProjection(database);
+}
+
 /** Advance only verified current revisions; commit a whole evaluation batch or none of it. */
 export function refreshZoneProjection(database: DatabaseSync, updatedAtMs: number): ZoneProjection {
   if (!Number.isSafeInteger(updatedAtMs) || updatedAtMs < 0) {
@@ -213,7 +449,9 @@ export function refreshZoneProjection(database: DatabaseSync, updatedAtMs: numbe
   let eventCount: number;
   let candles: StoredCandleRevision[];
   if (progress) {
-    if (progress.status === "rebuilding") return readZoneProjection(database);
+    if (progress.status === "rebuilding") {
+      return replayZoneProjection(database, progress, throughOpenTimeMs, updatedAtMs);
+    }
     epoch = progress.analysisStartOpenTimeMs;
     generation = progress.generation;
     const lastOpenTimeMs = progress.lastProcessedCloseTimeMs - HOUR_MS + 1;
@@ -225,7 +463,8 @@ export function refreshZoneProjection(database: DatabaseSync, updatedAtMs: numbe
         || inputFingerprint(epoch, processed) !== progress.inputFingerprint
         || state.processedBars !== progress.processedBars
         || !stateMatchesStoredTail(state, processed)) {
-      return markRebuilding(database, updatedAtMs);
+      markRebuilding(database, updatedAtMs);
+      return replayZoneProjection(database, { ...progress, status: "rebuilding" }, throughOpenTimeMs, updatedAtMs);
     }
     fingerprint = progress.inputFingerprint;
     eventCount = progress.eventCount;
