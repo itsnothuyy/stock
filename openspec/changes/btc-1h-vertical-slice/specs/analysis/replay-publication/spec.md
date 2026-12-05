@@ -25,9 +25,9 @@ The system SHALL recover the latest committed candle revisions and a consistent 
 - **WHEN** the service restarts after committed BTCUSDT/1h candles and zone events have been stored
 - **THEN** its local read surface returns the same committed candle identities and current zone projection as before restart, without requiring a new market update
 
-#### Scenario: Historical revision awaits replay
-- **WHEN** a committed candle revision changes at or before the last processed close and correction replay is not yet available
-- **THEN** the old generation remains auditable but is not returned as a current zone projection, and later closes are not appended to it
+#### Scenario: A processed revision immediately hides the old projection
+- **WHEN** a new current candle revision is committed within the processed epoch
+- **THEN** that same transaction marks progress rebuilding, so a subsequent read cannot expose the old generation as current or append later closes to it
 
 ### Requirement: Corrections replay affected results with provenance
 The system SHALL replay analysis from a state before the earliest corrected bar, retain revision provenance, and publish results under a new projection generation that supersedes the prior current generation.
@@ -40,9 +40,22 @@ The system SHALL replay analysis from a state before the earliest corrected bar,
 - **WHEN** replay after a corrected candle removes a previously published zone without creating a replacement zone
 - **THEN** the current projection omits the old zone and the publication explicitly signals that the previous generation was superseded
 
+#### Scenario: Replay starts at a validated checkpoint
+- **WHEN** a processed candle changes before, at, or after a 256-close checkpoint
+- **THEN** the worker validates checkpoint input fingerprints and saved state against current revisions, copies only the verified prefix, and replays from the newest usable checkpoint strictly before the changed bar, or from the epoch if none is usable
+
+#### Scenario: Replacement publication is atomic and repeatable
+- **WHEN** all required current revisions are present through the verified watermark
+- **THEN** one transaction rechecks the source fingerprint and watermark, writes a complete replacement generation with contiguous event ordinals and checkpoint cadence, supersedes the old generation, switches the head, and appends one sequenced `projection.rebuilt` record naming both generations and the last processed close
+- **AND** a retry after commit creates no further generation or rebuild record
+
+#### Scenario: Replacement write fails
+- **WHEN** storing an event or switching the head fails during replay publication
+- **THEN** the replacement generation, its events and checkpoints, head switch, and rebuild record all roll back; the old generation remains auditable but unavailable as current until a successful retry
+
 ### Requirement: Incomplete replay is never published as current
 The system SHALL withhold a new projection until all required source candles and replay state are available and the rebuilt projection is complete.
 
 #### Scenario: Required history is unavailable
-- **WHEN** a correction cannot be replayed because an earlier checkpoint or required archived candle is unavailable
-- **THEN** the affected projection is marked rebuilding or unavailable, and no partial replacement generation is presented as current
+- **WHEN** a correction cannot be replayed through the verified watermark because required current history has a gap
+- **THEN** the affected projection remains rebuilding, the missing range is recorded in series quality, and no partial replacement generation is presented as current
