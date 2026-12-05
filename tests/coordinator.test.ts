@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { backfillClosedHours } from "../src/service/market-data/backfill.ts";
+import { backfillClosedHours, type BackfillResult } from "../src/service/market-data/backfill.ts";
 import type { KlineFetch } from "../src/service/market-data/binance-rest.ts";
 import { parseStreamUpdate, type StreamSocket } from "../src/service/market-data/binance-stream.ts";
 import { MarketDataCoordinator, type CoordinatorClock } from "../src/service/market-data/coordinator.ts";
@@ -101,11 +101,12 @@ function feed(calls: URL[], rowForHour: (hour: number) => unknown[] | null = kli
   };
 }
 
-function setup(db: DatabaseSync, clock: FakeClock, fetchImpl: KlineFetch) {
+function setup(db: DatabaseSync, clock: FakeClock, fetchImpl: KlineFetch,
+    onBackfill?: (result: BackfillResult) => void) {
   const sockets: FakeSocket[] = [];
   const logs: string[] = [];
   const coordinator = new MarketDataCoordinator(db, {
-    clock, fetchImpl, log: (message) => logs.push(message),
+    clock, fetchImpl, onBackfill, log: (message) => logs.push(message),
     connect: () => {
       const socket = new FakeSocket();
       sockets.push(socket);
@@ -140,7 +141,10 @@ test("preview is memory-only; close hint waits two seconds and stores REST value
     await seed(db, 1);
     const clock = new FakeClock(START + 2 * HOUR_MS + 30_000);
     const calls: URL[] = [];
-    const { coordinator, sockets } = setup(db, clock, feed(calls));
+    const projectedHours: number[] = [];
+    const { coordinator, sockets } = setup(db, clock, feed(calls), (result) => {
+      projectedHours.push(...result.validatedOpenTimeMs);
+    });
     sockets[0].open();
     await clock.advanceTo(clock.now());
     sockets[0].message(stream(2, false, clock.now() + 10, "104"));
@@ -159,6 +163,7 @@ test("preview is memory-only; close hint waits two seconds and stores REST value
     assert.equal(getCurrentCandle(db, identity(2))?.close, "101");
     assert.equal(coordinator.pending.size, 0);
     assert.equal(listCandleRevisions(db, identity(2)).length, 1);
+    assert(projectedHours.includes(START + 2 * HOUR_MS));
     assert.equal(calls.filter((url) => Number(url.searchParams.get("startTime")) <= START + 2 * HOUR_MS
       && Number(url.searchParams.get("endTime")) >= START + 2 * HOUR_MS).length, 1);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM projection_heads").get()?.count, 0);
