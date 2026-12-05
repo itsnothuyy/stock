@@ -1,10 +1,13 @@
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { openDatabase } from "./storage/sqlite.ts";
+import { MarketDataCoordinator } from "./market-data/coordinator.ts";
+import { isMarketDataEnabled } from "./market-data/mode.ts";
 
 const host = "127.0.0.1";
 const port = 4317;
 const database = openDatabase(resolve("data/atlas.sqlite"));
+const marketData = isMarketDataEnabled(process.env.ATLAS_MARKET_DATA) ? new MarketDataCoordinator(database) : null;
 
 const server = createServer((request, response) => {
   if (request.method !== "GET" || request.url !== "/api/health") {
@@ -20,11 +23,21 @@ const server = createServer((request, response) => {
 
 server.listen(port, host, () => {
   console.info(`Atlas service listening on http://${host}:${port}`);
+  if (marketData) marketData.start();
+  else console.info("Atlas market data is disabled (ATLAS_MARKET_DATA=off)");
 });
 
-function shutdown() {
-  server.close(() => database.close());
+let stopping = false;
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  try {
+    await marketData?.stop();
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  } finally {
+    database.close();
+  }
 }
 
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
+process.once("SIGINT", () => { void shutdown(); });
+process.once("SIGTERM", () => { void shutdown(); });

@@ -22,7 +22,7 @@ jobs:
       - run: node --version && npm --version
       - run: npm ci
       - run: npm run typecheck
-      - name: Run fixture structure, SQLite, and REST backfill tests
+      - name: Run fixture structure, SQLite, REST backfill, and stream coordination tests
         run: npm test
       - run: npm run build
       - run: npm run spec:validate -- --strict

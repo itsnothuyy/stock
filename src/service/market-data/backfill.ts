@@ -24,8 +24,13 @@ export interface BackfillResult {
   pagesRequested: number;
   nextOpenTimeMs: number | null;
   retryAfterMs: number | null;
+  throttleStatus: 429 | 418 | null;
+  requestFailed: boolean;
   weightHeaders: Record<string, string>;
   quality: SeriesQuality;
+  /** Hours actually returned by REST and accepted by the validator, including unchanged bars. */
+  validatedOpenTimeMs: number[];
+  revisionChanges: Array<{ openTimeMs: number; previousRevision: number | null; revision: number }>;
 }
 
 interface Coverage {
@@ -153,13 +158,17 @@ export async function backfillClosedHours(database: DatabaseSync, options: Backf
     let revisionsAdded = 0;
     let pagesRequested = 0;
     let weightHeaders: Record<string, string> = {};
+    let throttleStatus: 429 | 418 | null = null;
+    let requestFailed = false;
     const validatedThisRun = new Set<number>();
+    const revisionChanges: BackfillResult["revisionChanges"] = [];
     const invalidThisRun = new Set<number>();
     let coveredEndOpenTimeMs = fromOpenTimeMs - HOUR_MS;
     let cursor = fromOpenTimeMs;
 
     const result = (nextOpenTimeMs: number | null, retryAt: number | null = null): BackfillResult => ({
-      fetchedCount, revisionsAdded, pagesRequested, nextOpenTimeMs, retryAfterMs: retryAt, weightHeaders, quality,
+      fetchedCount, revisionsAdded, pagesRequested, nextOpenTimeMs, retryAfterMs: retryAt, throttleStatus, requestFailed, weightHeaders, quality,
+      validatedOpenTimeMs: [...validatedThisRun].sort((left, right) => left - right), revisionChanges,
     });
 
     if (cursor > effectiveThroughOpenTimeMs) {
@@ -177,6 +186,7 @@ export async function backfillClosedHours(database: DatabaseSync, options: Backf
         rows = page.rows;
         weightHeaders = page.weightHeaders;
       } catch (error) {
+        requestFailed = true;
         if (error instanceof BinanceBodyError) {
           for (let openTimeMs = cursor; openTimeMs <= pageEndOpenTimeMs; openTimeMs += HOUR_MS) invalidThisRun.add(openTimeMs);
           coveredEndOpenTimeMs = pageEndOpenTimeMs;
@@ -185,6 +195,7 @@ export async function backfillClosedHours(database: DatabaseSync, options: Backf
           return result(quality.missingFromOpenTimeMs);
         }
         const throttled = error instanceof BinanceHttpError && (error.status === 429 || error.status === 418);
+        if (throttled) throttleStatus = (error as BinanceHttpError).status as 429 | 418;
         const status: SeriesStatus = throttled ? "rate_limited" : prior?.missingFromOpenTimeMs != null ? "gap" : "stale";
         quality = persistQuality(database, status, nowMs, {
           lastVerifiedCloseTimeMs: quality.lastVerifiedCloseTimeMs,
@@ -226,7 +237,8 @@ export async function backfillClosedHours(database: DatabaseSync, options: Backf
         }
         const current = getCurrentCandle(database, input);
         if (!current || !sameNormalizedValues(current, input)) {
-          appendCandleRevision(database, input);
+          const stored = appendCandleRevision(database, input);
+          revisionChanges.push({ openTimeMs, previousRevision: current?.revision ?? null, revision: stored.revision });
           revisionsAdded += 1;
         }
         validatedThisRun.add(openTimeMs);
