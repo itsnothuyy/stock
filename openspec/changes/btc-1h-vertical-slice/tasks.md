@@ -18,7 +18,7 @@ These checkboxes track implementation work. No MVP acceptance check is complete 
 
 ## 3. Pure zone rule and replay
 
-- [ ] 3.1 Implement the pure `structure-pressure-v1` zone behavior without pressure output; verify it passes the independent golden fixtures and repeated identical inputs yield identical identities, geometry, actions, and effective times. [MVP-2, MVP-3]
+- [x] 3.1 Implement the pure `structure-pressure-v1` zone behavior without pressure output; verify it passes the independent golden fixtures and repeated identical inputs yield identical identities, geometry, actions, and effective times. [MVP-2, MVP-3]
 - [ ] 3.2 Persist resumable zone state and checkpoints every 256 processed closes; verify a real-SQLite restart test restores committed bars and the identical current projection without a new feed event. [MVP-5]
 - [ ] 3.3 Implement correction replay from the newest valid checkpoint strictly before the changed bar, or from the analysis epoch; verify a real-SQLite test retains both candle revisions and old projection history, atomically supersedes the old generation, and withholds publication when required history is missing. [MVP-6]
 - [ ] 3.4 At the rule + replay checkpoint, run its focused checks, review the diff, and open one PR for user review; after merge to public `main`, attempt GitDiagram regeneration and record its URL or pending status, commit SHA, checked rule/replay edges, and discrepancies in milestone evidence, with findings verified against source and tests.
