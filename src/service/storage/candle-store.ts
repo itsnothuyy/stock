@@ -107,6 +107,25 @@ export function getCurrentCandle(database: DatabaseSync, identity: CandleIdentit
   return row && readRevision(row);
 }
 
+/** Ordered current revisions for projection; archived revisions are read separately for replay. */
+export function listCurrentCandles(database: DatabaseSync, fromOpenTimeMs: number, throughOpenTimeMs: number): StoredCandleRevision[] {
+  if (!Number.isSafeInteger(fromOpenTimeMs) || !Number.isSafeInteger(throughOpenTimeMs)
+      || fromOpenTimeMs < 0 || throughOpenTimeMs < fromOpenTimeMs) {
+    throw new RangeError("Candle range must use ordered nonnegative UTC milliseconds");
+  }
+  const rows = database.prepare(`
+    SELECT ${revisionColumns}
+    FROM candles AS c
+    JOIN candle_revisions AS r ON
+      r.venue = c.venue AND r.symbol = c.symbol AND r.interval = c.interval
+      AND r.open_time_ms = c.open_time_ms AND r.revision = c.current_revision
+    WHERE c.venue = 'BINANCE_SPOT' AND c.symbol = 'BTCUSDT' AND c.interval = '1h'
+      AND c.open_time_ms BETWEEN ? AND ?
+    ORDER BY c.open_time_ms ASC
+  `).all(fromOpenTimeMs, throughOpenTimeMs) as unknown as RevisionRow[];
+  return rows.map(readRevision);
+}
+
 export function listCandleRevisions(database: DatabaseSync, identity: CandleIdentity): StoredCandleRevision[] {
   const rows = database.prepare(`
     SELECT ${revisionColumns}

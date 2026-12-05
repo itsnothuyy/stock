@@ -28,6 +28,7 @@ export interface CoordinatorOptions {
   fetchImpl?: KlineFetch;
   clock?: CoordinatorClock;
   log?: (message: string) => void;
+  onBackfill?: (result: BackfillResult) => void | Promise<void>;
 }
 
 /** Serializes REST reconciliation while the stream supplies provisional previews and close hints. */
@@ -41,6 +42,7 @@ export class MarketDataCoordinator {
   private readonly fetchImpl: KlineFetch | undefined;
   private readonly clock: CoordinatorClock;
   private readonly log: (message: string) => void;
+  private readonly onBackfill: ((result: BackfillResult) => void | Promise<void>) | undefined;
   private socket: StreamSocket | null = null;
   private pumpTimer: ReturnType<typeof setTimeout> | null = null;
   private pumpDueMs = Number.POSITIVE_INFINITY;
@@ -61,6 +63,7 @@ export class MarketDataCoordinator {
     this.fetchImpl = options.fetchImpl;
     this.clock = options.clock ?? systemClock;
     this.log = options.log ?? ((message) => console.info(`[market-data] ${message}`));
+    this.onBackfill = options.onBackfill;
   }
 
   start(): void {
@@ -213,6 +216,7 @@ export class MarketDataCoordinator {
     }
     const result = await backfillClosedHours(this.database, { ...range, nowMs: now, fetchImpl: this.fetchImpl });
     this.lastResult = result;
+    await this.onBackfill?.(result);
     const verified = new Set(result.validatedOpenTimeMs);
     for (const hour of this.pending.keys()) if (verified.has(hour)) this.pending.delete(hour);
     if (this.pending.size > 0) this.markUncurrent("Close hint awaits REST reconciliation");

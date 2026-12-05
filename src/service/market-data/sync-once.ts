@@ -5,6 +5,7 @@ import { openDatabase } from "../storage/sqlite.ts";
 import { backfillClosedHours, type BackfillResult } from "./backfill.ts";
 import type { KlineFetch } from "./binance-rest.ts";
 import { chooseSyncRange } from "./sync-range.ts";
+import { refreshZoneProjection } from "../projection/zone-projection.ts";
 
 /** Refuse a manual sync while the local HTTP service can access the same SQLite file. */
 export async function assertServiceStopped(probe: typeof fetch = fetch): Promise<void> {
@@ -19,8 +20,13 @@ export async function assertServiceStopped(probe: typeof fetch = fetch): Promise
 
 export async function syncOnce(database: DatabaseSync, nowMs: number, fetchImpl?: KlineFetch): Promise<BackfillResult | null> {
   const range = chooseSyncRange(database, nowMs - 2_000);
-  if (!range) return null;
-  return backfillClosedHours(database, { ...range, nowMs, fetchImpl });
+  if (!range) {
+    refreshZoneProjection(database, nowMs);
+    return null;
+  }
+  const result = await backfillClosedHours(database, { ...range, nowMs, fetchImpl });
+  refreshZoneProjection(database, nowMs);
+  return result;
 }
 
 async function main(): Promise<void> {

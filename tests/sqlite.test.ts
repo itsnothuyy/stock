@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { CandleIdentity } from "../src/analysis/types.ts";
 import { appendCandleRevision, getCurrentCandle, listCandleRevisions, type VerifiedCandleInput } from "../src/service/storage/candle-store.ts";
-import { SCHEMA_VERSION } from "../src/service/storage/migrations.ts";
+import { SCHEMA_V1, SCHEMA_VERSION } from "../src/service/storage/migrations.ts";
 import { openDatabase } from "../src/service/storage/sqlite.ts";
 
 const OPEN_TIME_MS = Date.UTC(2024, 0, 1);
@@ -35,7 +35,7 @@ function temporaryPath(): { path: string; cleanup: () => void } {
   return { path: join(directory, "atlas.sqlite"), cleanup: () => rmSync(directory, { recursive: true, force: true }) };
 }
 
-test("migration v1 opens fresh and health-only files, and reopens without changing data", () => {
+test("migration v2 opens fresh and health-only files, and reopens without changing data", () => {
   for (const healthOnly of [false, true]) {
     const temporary = temporaryPath();
     try {
@@ -50,7 +50,7 @@ test("migration v1 opens fresh and health-only files, and reopens without changi
       assert.equal(database.prepare("PRAGMA foreign_keys").get()?.foreign_keys, 1);
       assert.equal(database.prepare("PRAGMA journal_mode").get()?.journal_mode, "wal");
       const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name);
-      for (const name of ["candle_revisions", "candles", "series_quality", "projection_generations", "projection_heads", "analysis_checkpoints", "event_log"]) {
+      for (const name of ["candle_revisions", "candles", "series_quality", "projection_generations", "projection_heads", "analysis_checkpoints", "event_log", "zone_events", "projection_progress"]) {
         assert(tables.includes(name), `missing ${name}`);
       }
       assert.equal(database.prepare("SELECT COUNT(*) AS count FROM series_quality").get()?.count, 0);
@@ -66,6 +66,64 @@ test("migration v1 opens fresh and health-only files, and reopens without changi
     } finally {
       temporary.cleanup();
     }
+  }
+});
+
+test("migration v1 to v2 preserves committed candles, quality, and reserved projection rows", () => {
+  const temporary = temporaryPath();
+  try {
+    const old = new DatabaseSync(temporary.path);
+    old.exec("PRAGMA foreign_keys = ON");
+    old.exec(SCHEMA_V1);
+    old.exec("PRAGMA user_version = 1");
+    appendCandleRevision(old, candle());
+    old.prepare(`
+      INSERT INTO series_quality (venue, symbol, interval, status, last_verified_close_time_ms, updated_at_ms)
+      VALUES ('BINANCE_SPOT', 'BTCUSDT', '1h', 'stale', ?, ?)
+    `).run(OPEN_TIME_MS + HOUR_MS - 1, OPEN_TIME_MS + HOUR_MS);
+    old.prepare(`
+      INSERT INTO projection_generations (venue, symbol, interval, rule_version, generation,
+        analysis_start_open_time_ms, input_fingerprint, created_at_ms)
+      VALUES ('BINANCE_SPOT', 'BTCUSDT', '1h', 'structure-pressure-v1', 1, ?, 'old', ?)
+    `).run(OPEN_TIME_MS, OPEN_TIME_MS);
+    old.close();
+
+    const migrated = openDatabase(temporary.path);
+    assert.equal(migrated.prepare("PRAGMA user_version").get()?.user_version, 2);
+    assert.equal(getCurrentCandle(migrated, identity)?.revision, 1);
+    assert.equal(migrated.prepare("SELECT status FROM series_quality").get()?.status, "stale");
+    assert.equal(migrated.prepare("SELECT input_fingerprint FROM projection_generations").get()?.input_fingerprint, "old");
+    assert.deepEqual(migrated.prepare("PRAGMA foreign_key_check").all(), []);
+    migrated.close();
+
+    const reopened = openDatabase(temporary.path);
+    assert.equal(reopened.prepare("SELECT COUNT(*) AS count FROM candle_revisions").get()?.count, 1);
+    assert.equal(reopened.prepare("SELECT COUNT(*) AS count FROM projection_generations").get()?.count, 1);
+    reopened.close();
+  } finally {
+    temporary.cleanup();
+  }
+});
+
+test("a failed v1 to v2 migration keeps the old schema version and candle", () => {
+  const temporary = temporaryPath();
+  try {
+    const old = new DatabaseSync(temporary.path);
+    old.exec("PRAGMA foreign_keys = ON");
+    old.exec(SCHEMA_V1);
+    old.exec("PRAGMA user_version = 1");
+    appendCandleRevision(old, candle());
+    old.exec("CREATE TABLE projection_progress (conflicting INTEGER)");
+    old.close();
+
+    assert.throws(() => openDatabase(temporary.path), /projection_progress already exists/);
+    const unchanged = new DatabaseSync(temporary.path);
+    assert.equal(unchanged.prepare("PRAGMA user_version").get()?.user_version, 1);
+    assert.equal(getCurrentCandle(unchanged, identity)?.revision, 1);
+    assert.equal(unchanged.prepare("SELECT name FROM sqlite_master WHERE name = 'zone_events'").get(), undefined);
+    unchanged.close();
+  } finally {
+    temporary.cleanup();
   }
 });
 
@@ -157,7 +215,7 @@ test("migration failure rolls back new tables, and a future schema version fails
     assert.equal(afterFailure.prepare("SELECT name FROM sqlite_master WHERE name = 'candle_revisions'").get(), undefined);
     afterFailure.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
     afterFailure.close();
-    assert.throws(() => openDatabase(temporary.path), /Unsupported SQLite schema version 2/);
+    assert.throws(() => openDatabase(temporary.path), new RegExp(`Unsupported SQLite schema version ${SCHEMA_VERSION + 1}`));
   } finally {
     temporary.cleanup();
   }
