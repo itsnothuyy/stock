@@ -14,7 +14,7 @@ These checkboxes track implementation work. No MVP acceptance check is complete 
 - [x] 2.1 Add SQLite migrations for current candles, append-only revisions, quality state, analysis checkpoints, projection generations, and event sequence; verify a migration test opens a real SQLite database, writes and reloads a revision, and can reopen after process restart. [MVP-1, MVP-5]
 - [x] 2.2 Implement bounded oldest-first public REST backfill and strict BTCUSDT/1h validation; verify controlled-feed tests store valid contiguous closed bars with venue and UTC millisecond identity, reject invalid bars, and surface a missing hour without advancing analysis. [MVP-1]
 - [x] 2.3 Implement `x=false` preview, `x=true` close-hint REST reconciliation, and reconnect catch-up; verify controlled-feed tests show previews never commit, REST failure leaves a close pending, and a later fetch commits or revises the correct bar. [MVP-2, MVP-6]
-- [ ] 2.4 At the ingest + SQLite checkpoint, run its focused checks, review the diff, and open one PR for user review; after merge to public `main`, attempt GitDiagram regeneration and record its URL or pending status, commit SHA, checked data-flow edges, and discrepancies in milestone evidence, with findings verified against source and tests.
+- [x] 2.4 At the ingest + SQLite checkpoint, run its focused checks, review the diff, and open one PR for user review; after merge to public `main`, attempt GitDiagram regeneration and record its URL or pending status, commit SHA, checked data-flow edges, and discrepancies in milestone evidence, with findings verified against source and tests.
 
 ## 3. Pure zone rule and replay
 
