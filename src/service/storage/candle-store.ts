@@ -87,6 +87,14 @@ export function appendCandleRevision(database: DatabaseSync, input: VerifiedCand
       ON CONFLICT (venue, symbol, interval, open_time_ms)
       DO UPDATE SET current_revision = excluded.current_revision
     `).run(input.venue, input.symbol, input.interval, input.openTimeMs, revision);
+    if (current) {
+      database.prepare(`
+        UPDATE projection_progress SET status = 'rebuilding', updated_at_ms = ?
+        WHERE venue = ? AND symbol = ? AND interval = ?
+          AND analysis_start_open_time_ms <= ? AND last_processed_close_time_ms >= ?
+      `).run(input.observedAtMs, input.venue, input.symbol, input.interval,
+        input.openTimeMs, input.closeTimeMs);
+    }
     database.exec("COMMIT");
     return { ...input, revision };
   } catch (error) {
