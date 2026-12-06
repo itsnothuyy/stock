@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { appendEvent } from "./event-log.ts";
 
 export type SeriesStatus = "current" | "stale" | "gap" | "rate_limited" | "rebuilding";
 
@@ -23,7 +24,16 @@ export function getSeriesQuality(database: DatabaseSync): SeriesQuality | undefi
 }
 
 export function setSeriesQuality(database: DatabaseSync, quality: SeriesQuality): SeriesQuality {
-  database.prepare(`
+  const ownsTransaction = !database.isTransaction;
+  if (ownsTransaction) database.exec("BEGIN IMMEDIATE");
+  try {
+    const previous = getSeriesQuality(database);
+    const changed = !previous || previous.status !== quality.status
+      || previous.lastVerifiedCloseTimeMs !== quality.lastVerifiedCloseTimeMs
+      || previous.missingFromOpenTimeMs !== quality.missingFromOpenTimeMs
+      || previous.missingToOpenTimeMs !== quality.missingToOpenTimeMs
+      || previous.reason !== quality.reason;
+    database.prepare(`
     INSERT INTO series_quality (
       venue, symbol, interval, status, last_verified_close_time_ms,
       missing_from_open_time_ms, missing_to_open_time_ms, reason, updated_at_ms
@@ -35,10 +45,18 @@ export function setSeriesQuality(database: DatabaseSync, quality: SeriesQuality)
       missing_to_open_time_ms = excluded.missing_to_open_time_ms,
       reason = excluded.reason,
       updated_at_ms = excluded.updated_at_ms
-  `).run(
-    quality.status, quality.lastVerifiedCloseTimeMs,
-    quality.missingFromOpenTimeMs, quality.missingToOpenTimeMs,
-    quality.reason, quality.updatedAtMs,
-  );
+    `).run(
+      quality.status, quality.lastVerifiedCloseTimeMs,
+      quality.missingFromOpenTimeMs, quality.missingToOpenTimeMs,
+      quality.reason, quality.updatedAtMs,
+    );
+    if (changed) appendEvent(database, "quality.changed", {
+      venue: "BINANCE_SPOT", symbol: "BTCUSDT", interval: "1h", quality,
+    }, quality.updatedAtMs);
+    if (ownsTransaction) database.exec("COMMIT");
+  } catch (error) {
+    if (ownsTransaction && database.isTransaction) database.exec("ROLLBACK");
+    throw error;
+  }
   return quality;
 }

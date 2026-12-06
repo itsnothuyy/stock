@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { CandleIdentity, ClosedCandle } from "../../analysis/types.ts";
+import { appendEvent } from "./event-log.ts";
 
 /** The ingest adapter must validate and REST-reconcile this input before calling the store. */
 export interface VerifiedCandleInput extends Omit<ClosedCandle, "revision"> {
@@ -95,6 +96,11 @@ export function appendCandleRevision(database: DatabaseSync, input: VerifiedCand
       `).run(input.observedAtMs, input.venue, input.symbol, input.interval,
         input.openTimeMs, input.closeTimeMs);
     }
+    appendEvent(database, "bar.committed", {
+      venue: input.venue, symbol: input.symbol, interval: input.interval,
+      openTimeMs: input.openTimeMs, closeTimeMs: input.closeTimeMs,
+      previousRevision: current?.currentRevision ?? null, revision,
+    }, input.observedAtMs);
     database.exec("COMMIT");
     return { ...input, revision };
   } catch (error) {
@@ -132,6 +138,30 @@ export function listCurrentCandles(database: DatabaseSync, fromOpenTimeMs: numbe
     ORDER BY c.open_time_ms ASC
   `).all(fromOpenTimeMs, throughOpenTimeMs) as unknown as RevisionRow[];
   return rows.map(readRevision);
+}
+
+/** Select the newest bounded page, then return it in chart-friendly chronological order. */
+export function pageCurrentCandles(database: DatabaseSync, fromOpenTimeMs: number, throughOpenTimeMs: number, limit: number): {
+  candles: StoredCandleRevision[]; nextBeforeOpenTimeMs: number | null;
+} {
+  const rows = database.prepare(`
+    SELECT ${revisionColumns}
+    FROM candles AS c
+    JOIN candle_revisions AS r ON
+      r.venue = c.venue AND r.symbol = c.symbol AND r.interval = c.interval
+      AND r.open_time_ms = c.open_time_ms AND r.revision = c.current_revision
+    WHERE c.venue = 'BINANCE_SPOT' AND c.symbol = 'BTCUSDT' AND c.interval = '1h'
+      AND c.open_time_ms BETWEEN ? AND ?
+    ORDER BY c.open_time_ms DESC LIMIT ?
+  `).all(fromOpenTimeMs, throughOpenTimeMs, limit + 1) as unknown as RevisionRow[];
+  const hasOlder = rows.length > limit;
+  const selected = rows.slice(0, limit).reverse().map(readRevision);
+  const firstOpenTimeMs = selected[0]?.openTimeMs;
+  return {
+    candles: selected,
+    nextBeforeOpenTimeMs: hasOlder && firstOpenTimeMs !== undefined && firstOpenTimeMs >= 3_600_000
+      ? firstOpenTimeMs - 3_600_000 : null,
+  };
 }
 
 export function listCandleRevisions(database: DatabaseSync, identity: CandleIdentity): StoredCandleRevision[] {

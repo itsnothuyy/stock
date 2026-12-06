@@ -208,10 +208,10 @@ test("a correction that removes a zone publishes an explicit empty replacement a
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM zone_events WHERE generation = 2").get()?.count, 0);
     assert.equal(db.prepare("SELECT superseded_at_ms AS at FROM projection_generations WHERE generation = 1").get()?.at,
       fixture.committed.at(-1)!.closeTimeMs + 2);
-    const log = db.prepare("SELECT sequence, event_type AS type, payload_json AS payload FROM event_log").get() as {
+    const log = db.prepare("SELECT sequence, event_type AS type, payload_json AS payload FROM event_log WHERE event_type = 'projection.rebuilt'").get() as {
       sequence: number; type: string; payload: string;
     };
-    assert.equal(log.sequence, 1);
+    assert(log.sequence > 0);
     assert.equal(log.type, "projection.rebuilt");
     assert.deepEqual(JSON.parse(log.payload), {
       venue: "BINANCE_SPOT", symbol: "BTCUSDT", interval: "1h", ruleVersion: "structure-pressure-v1",
@@ -221,7 +221,7 @@ test("a correction that removes a zone publishes an explicit empty replacement a
     });
     assert.deepEqual(refreshZoneProjection(db, fixture.committed.at(-1)!.closeTimeMs + 3), after);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM projection_generations").get()?.count, 2);
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log").get()?.count, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type = 'projection.rebuilt'").get()?.count, 1);
   });
 });
 
@@ -269,7 +269,7 @@ for (const [changedIndex, expectedCheckpoint] of [
       assert.equal(replayed.status, "ready");
       assert.equal(replayed.generation, 2);
       assert.equal(replayed.processedBars, 600);
-      const log = db.prepare("SELECT payload_json AS payload FROM event_log").get() as { payload: string };
+      const log = db.prepare("SELECT payload_json AS payload FROM event_log WHERE event_type = 'projection.rebuilt'").get() as { payload: string };
       assert.equal((JSON.parse(log.payload) as { replayedFromCloseTimeMs: number | null }).replayedFromCloseTimeMs,
         expectedCheckpoint === null ? null : flat(expectedCheckpoint).closeTimeMs);
       assert.deepEqual(db.prepare(`
@@ -295,7 +295,7 @@ test("replay keeps verified prefix events with new keys and attributes the chang
     assert.deepEqual(after.events.slice(0, 4).map((event) => event.eventOrdinal), [1, 2, 3, 4]);
     assert(after.events.slice(0, 4).every((event, index) => event.eventKey !== before.events[index]!.eventKey
       && event.sourceRevision === 1));
-    const log = db.prepare("SELECT payload_json AS payload FROM event_log").get() as { payload: string };
+    const log = db.prepare("SELECT payload_json AS payload FROM event_log WHERE event_type = 'projection.rebuilt'").get() as { payload: string };
     assert.equal((JSON.parse(log.payload) as { replayedFromCloseTimeMs: number }).replayedFromCloseTimeMs,
       flat(511).closeTimeMs);
   });
@@ -326,7 +326,7 @@ test("a missing current hour keeps replay rebuilding and records a gap until rep
     assert.equal(getSeriesQuality(db)?.missingFromOpenTimeMs, flat(310).openTimeMs);
     assert.equal(getSeriesQuality(db)?.lastVerifiedCloseTimeMs, flat(309).closeTimeMs);
     assert.equal(db.prepare("SELECT COUNT(*) AS count FROM projection_generations").get()?.count, 1);
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log").get()?.count, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type = 'projection.rebuilt'").get()?.count, 0);
     db.prepare(`INSERT INTO candles (venue, symbol, interval, open_time_ms, current_revision)
       VALUES ('BINANCE_SPOT', 'BTCUSDT', '1h', ?, 1)`).run(flat(310).openTimeMs);
     verifiedThrough(db, flat(449));
@@ -350,7 +350,7 @@ for (const [name, trigger] of [
       assert.equal(db.isTransaction, false);
       assert.equal(readZoneProjection(db).status, "rebuilding");
       assert.equal(db.prepare("SELECT COUNT(*) AS count FROM projection_generations").get()?.count, 1);
-      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log").get()?.count, 0);
+      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type = 'projection.rebuilt'").get()?.count, 0);
       assert.equal(db.prepare("SELECT current_generation AS generation FROM projection_heads").get()?.generation, 1);
       assert.equal(db.prepare("SELECT COUNT(*) AS count FROM zone_events").get()?.count, before.events.length);
       db.exec("DROP TRIGGER fail_replay");
@@ -368,7 +368,7 @@ for (const [name, trigger] of [
       assert.equal(recovered.before.status, "rebuilding");
       assert.equal(recovered.after.generation, 2);
       assert.deepEqual(recovered.after.events.map(plain), fixture.expectedEvents);
-      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log").get()?.count, 1);
+      assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type = 'projection.rebuilt'").get()?.count, 1);
       assert.equal(db.prepare("SELECT COUNT(*) AS count FROM projection_generations").get()?.count, 2);
     });
   });

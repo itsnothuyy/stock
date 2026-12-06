@@ -88,7 +88,7 @@ test("oldest-first pages store four closed UTC candles and survive database reop
     assert.equal(getCurrentCandle(database, identity(3))?.sourceHash.length, 64);
     assert.equal(getCurrentCandle(database, identity(3))?.open, "100");
     assert.equal(database.prepare("SELECT COUNT(*) AS count FROM projection_heads").get()?.count, 0);
-    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_log").get()?.count, 0);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type LIKE 'projection.%'").get()?.count, 0);
 
     const otherConnection = openDatabase(path);
     try {
@@ -134,7 +134,7 @@ test("a missing hour holds the watermark before the gap and targeted repair reco
     assert.equal(gap.nextOpenTimeMs, START + 2 * HOUR_MS);
     assert.equal(getCurrentCandle(database, identity(3))?.revision, 1);
     assert.equal(database.prepare("SELECT COUNT(*) AS count FROM projection_heads").get()?.count, 0);
-    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_log").get()?.count, 0);
+    assert.equal(database.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type LIKE 'projection.%'").get()?.count, 0);
 
     const repair = controlledPages([[kline(2)]]);
     const completed = await backfillClosedHours(database, { fromOpenTimeMs: START + 2 * HOUR_MS, throughOpenTimeMs: START + 2 * HOUR_MS, nowMs: NOW, fetchImpl: repair.fetchImpl });

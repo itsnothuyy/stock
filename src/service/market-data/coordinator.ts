@@ -29,6 +29,7 @@ export interface CoordinatorOptions {
   clock?: CoordinatorClock;
   log?: (message: string) => void;
   onBackfill?: (result: BackfillResult) => void | Promise<void>;
+  onPreview?: (preview: Extract<StreamUpdate, { kind: "preview" }> | null) => void;
 }
 
 /** Serializes REST reconciliation while the stream supplies provisional previews and close hints. */
@@ -43,6 +44,7 @@ export class MarketDataCoordinator {
   private readonly clock: CoordinatorClock;
   private readonly log: (message: string) => void;
   private readonly onBackfill: ((result: BackfillResult) => void | Promise<void>) | undefined;
+  private readonly onPreview: CoordinatorOptions["onPreview"];
   private socket: StreamSocket | null = null;
   private pumpTimer: ReturnType<typeof setTimeout> | null = null;
   private pumpDueMs = Number.POSITIVE_INFINITY;
@@ -64,6 +66,7 @@ export class MarketDataCoordinator {
     this.clock = options.clock ?? systemClock;
     this.log = options.log ?? ((message) => console.info(`[market-data] ${message}`));
     this.onBackfill = options.onBackfill;
+    this.onPreview = options.onPreview;
   }
 
   start(): void {
@@ -103,9 +106,13 @@ export class MarketDataCoordinator {
         if (!this.preview || update.openTimeMs > this.preview.openTimeMs
           || (update.openTimeMs === this.preview.openTimeMs && update.eventTimeMs > this.preview.eventTimeMs)) {
           this.preview = update;
+          this.onPreview?.(update);
         }
       } else {
-        if (this.preview?.openTimeMs === update.openTimeMs) this.preview = null;
+        if (this.preview?.openTimeMs === update.openTimeMs) {
+          this.preview = null;
+          this.onPreview?.(null);
+        }
         if (!this.pending.has(update.openTimeMs)) {
           const eligibleAtMs = update.closeTimeMs + 1 + SETTLE_MS;
           this.pending.set(update.openTimeMs, eligibleAtMs);
@@ -126,7 +133,10 @@ export class MarketDataCoordinator {
   private onSocketClosed(socket: StreamSocket): void {
     if (this.stopped || this.socket !== socket) return;
     this.socket = null;
-    this.preview = null;
+    if (this.preview) {
+      this.preview = null;
+      this.onPreview?.(null);
+    }
     this.markUncurrent("WebSocket disconnected; REST catch-up required");
     this.scheduleReconnect();
   }
