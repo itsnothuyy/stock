@@ -26,7 +26,7 @@ These checkboxes track implementation work. No MVP acceptance check is complete 
 ## 4. Local API and chart
 
 - [x] 4.1 Implement versioned `GET /api/candles`, `GET /api/zones`, and sequenced SSE `/api/events` from the local Node service; verify API tests return the current generation, ordered event sequence, quality state, and only committed candles as analytical data. [MVP-2, MVP-4, MVP-6]
-- [ ] 4.2 Implement the React candle and zone view with UTC-millisecond-to-chart-time conversion at the adapter; verify a browser test renders backend candles, zone geometry, effective recognition time, separate pivot time, and an explicit warm-up or rebuilding state. [MVP-4]
+- [x] 4.2 Implement the React candle and zone view with UTC-millisecond-to-chart-time conversion at the adapter; verify a browser test renders backend candles, zone geometry, effective recognition time, separate pivot time, and an explicit warm-up or rebuilding state. [MVP-4]
 - [ ] 4.3 Implement snapshot/SSE reconciliation and generation replacement in the chart; verify a browser test reconnects after a missed event and removes stale zone overlays when a corrected generation is published. [MVP-6]
 - [ ] 4.4 At the API + chart checkpoint, run its focused checks, review the diff, and open one PR for user review; after merge to public `main`, attempt GitDiagram regeneration and record its URL or pending status, commit SHA, checked API/chart edges, and discrepancies in milestone evidence, with findings verified against source and tests.
 
