@@ -103,11 +103,12 @@ function feed(calls: URL[], rowForHour: (hour: number) => unknown[] | null = kli
 }
 
 function setup(db: DatabaseSync, clock: FakeClock, fetchImpl: KlineFetch,
-    onBackfill?: (result: BackfillResult) => void) {
+    onBackfill?: (result: BackfillResult) => void,
+    onPreview?: (preview: { close: string } | null) => void) {
   const sockets: FakeSocket[] = [];
   const logs: string[] = [];
   const coordinator = new MarketDataCoordinator(db, {
-    clock, fetchImpl, onBackfill, log: (message) => logs.push(message),
+    clock, fetchImpl, onBackfill, onPreview, log: (message) => logs.push(message),
     connect: () => {
       const socket = new FakeSocket();
       sockets.push(socket);
@@ -143,20 +144,23 @@ test("preview is memory-only; close hint waits two seconds and stores REST value
     const clock = new FakeClock(START + 2 * HOUR_MS + 30_000);
     const calls: URL[] = [];
     const projectedHours: number[] = [];
+    const previewUpdates: Array<string | null> = [];
     const { coordinator, sockets } = setup(db, clock, feed(calls), (result) => {
       projectedHours.push(...result.validatedOpenTimeMs);
-    });
+    }, (preview) => previewUpdates.push(preview?.close ?? null));
     sockets[0].open();
     await clock.advanceTo(clock.now());
     sockets[0].message(stream(2, false, clock.now() + 10, "104"));
     sockets[0].message(stream(2, false, clock.now() + 9, "99"));
     assert.equal(coordinator.preview?.close, "104");
+    assert.deepEqual(previewUpdates, ["104"], "older preview is not broadcast");
     assert.equal(getCurrentCandle(db, identity(2)), undefined);
-    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log").get()?.count, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM event_log WHERE event_type = 'candle.preview'").get()?.count, 0);
     await clock.advanceTo(START + 3 * HOUR_MS + 500);
     sockets[0].message(stream(2, true, clock.now(), "104"));
     sockets[0].message(stream(2, true, clock.now(), "104"));
     assert.equal(coordinator.preview, null);
+    assert.deepEqual(previewUpdates, ["104", null]);
     assert.equal(coordinator.pending.size, 1);
     await clock.advanceTo(START + 3 * HOUR_MS + 1_999);
     assert.equal(getCurrentCandle(db, identity(2)), undefined);

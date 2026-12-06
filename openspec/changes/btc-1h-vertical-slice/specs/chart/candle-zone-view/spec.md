@@ -17,6 +17,19 @@ The system SHALL provide a local read surface for BTCUSDT/1h candles and zone ev
 - **WHEN** the backend has candles but analysis is warming up or rebuilding
 - **THEN** the chart displays the candles and an explicit analysis status without inventing a zone or treating unavailable analysis as an empty valid result
 
+#### Scenario: Versioned local snapshots are coherent
+- **WHEN** a client reads BTCUSDT/1h candles or zones while ingest or replay may update SQLite
+- **THEN** each response contains the fixed venue/series identity, quality, current committed revision or ready generation, and an event sequence read from the same database snapshot
+- **AND** candle pages are bounded, ordered by open time, and never include the in-memory preview among analytical candles
+
+#### Scenario: Rebuilding withholds an old generation
+- **WHEN** a corrected processed revision has marked projection progress rebuilding
+- **THEN** the zone read reports rebuilding and no current zone events until replacement publication commits
+
+#### Scenario: Preview remains provisional on the read surface
+- **WHEN** the public stream updates or clears an unfinished BTCUSDT/1h candle
+- **THEN** the local API may expose that preview separately from committed candles and send an unsequenced preview notification, without writing it to SQLite or deriving a zone
+
 ### Requirement: Chart follows projection changes without mixing generations
 The system SHALL combine an initial backend snapshot with subsequent local events while displaying zone events from only one current projection generation at a time.
 
@@ -27,3 +40,8 @@ The system SHALL combine an initial backend snapshot with subsequent local event
 #### Scenario: Reconnect obtains current state
 - **WHEN** the chart reconnects after missing one or more publication events
 - **THEN** it reloads the current backend snapshot before resuming live updates, so stale zones do not remain visible
+
+#### Scenario: Sequenced notifications can be resumed
+- **WHEN** committed candles, meaningful quality changes, normal projection updates, or replacement generations are published
+- **THEN** a durable event sequence identifies each committed notification and the local stream can resume strictly after a supplied sequence across a service restart
+- **AND** a provisional preview carries no durable sequence and cannot be replayed as a committed event

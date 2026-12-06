@@ -1,5 +1,5 @@
-import { createServer } from "node:http";
 import { resolve } from "node:path";
+import { createAtlasHttpServer } from "./api/http-server.ts";
 import { openDatabase } from "./storage/sqlite.ts";
 import { MarketDataCoordinator } from "./market-data/coordinator.ts";
 import { isMarketDataEnabled } from "./market-data/mode.ts";
@@ -14,27 +14,17 @@ try {
 } catch (error) {
   console.error(`[analysis] startup refresh failed: ${String(error)}`);
 }
-const marketData = isMarketDataEnabled(process.env.ATLAS_MARKET_DATA)
+let marketData: MarketDataCoordinator | null = null;
+const http = createAtlasHttpServer(database, () => marketData?.preview ?? null);
+marketData = isMarketDataEnabled(process.env.ATLAS_MARKET_DATA)
   ? new MarketDataCoordinator(database, {
+    onPreview: (preview) => http.events.publishPreview(preview),
     onBackfill: () => {
       const projection = refreshZoneProjection(database, Date.now());
       console.info(`[analysis] projection=${projection.status} bars=${projection.processedBars}`);
     },
   }) : null;
-
-const server = createServer((request, response) => {
-  if (request.method !== "GET" || request.url !== "/api/health") {
-    response.writeHead(404, { "content-type": "application/json" });
-    response.end(JSON.stringify({ error: "not_found" }));
-    return;
-  }
-
-  database.prepare("SELECT 1").get();
-  response.writeHead(200, { "content-type": "application/json" });
-  response.end(JSON.stringify({ service: "atlas-terminal", sqlite: "ready" }));
-});
-
-server.listen(port, host, () => {
+http.server.listen(port, host, () => {
   console.info(`Atlas service listening on http://${host}:${port}`);
   if (marketData) marketData.start();
   else console.info("Atlas market data is disabled (ATLAS_MARKET_DATA=off)");
@@ -44,13 +34,17 @@ let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
+  let stopError: unknown;
+  try { await marketData?.stop(); }
+  catch (error) { stopError = error; }
   try {
-    await marketData?.stop();
-    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    http.events.closeAll();
+    await new Promise<void>((resolve, reject) => http.server.close((error) => error ? reject(error) : resolve()));
   } finally {
     database.close();
   }
+  if (stopError) throw stopError;
 }
 
-process.once("SIGINT", () => { void shutdown(); });
-process.once("SIGTERM", () => { void shutdown(); });
+process.once("SIGINT", () => { void shutdown().catch((error) => { console.error(error); process.exitCode = 1; }); });
+process.once("SIGTERM", () => { void shutdown().catch((error) => { console.error(error); process.exitCode = 1; }); });

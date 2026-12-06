@@ -5,6 +5,7 @@ import type { ZoneEvent } from "../../analysis/types.ts";
 import { canonicalDecimal } from "../market-data/kline-validation.ts";
 import { listCurrentCandles, type StoredCandleRevision } from "../storage/candle-store.ts";
 import { getSeriesQuality, setSeriesQuality } from "../storage/series-quality.ts";
+import { appendEvent } from "../storage/event-log.ts";
 
 const HOUR_MS = 3_600_000;
 const MIN_EPOCH_BARS = 400;
@@ -570,6 +571,10 @@ export function refreshZoneProjection(database: DatabaseSync, updatedAtMs: numbe
         VALUES (?, ?, ?, ?, ?)
       `).run(VENUE, SYMBOL, INTERVAL, RULE_VERSION, generation);
     }
+    appendEvent(database, "projection.updated", {
+      venue: VENUE, symbol: SYMBOL, interval: INTERVAL, ruleVersion: RULE_VERSION,
+      generation, lastProcessedCloseTimeMs, eventCount,
+    }, updatedAtMs);
     database.exec("COMMIT");
   } catch (error) {
     if (database.isTransaction) database.exec("ROLLBACK");

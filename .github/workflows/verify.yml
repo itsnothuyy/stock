@@ -22,7 +22,7 @@ jobs:
       - run: node --version && npm --version
       - run: npm ci
       - run: npm run typecheck
-      - name: Run fixture, market data, SQLite, and zone rule tests
+      - name: Run fixture, market data, SQLite, zone, and local API tests
         run: npm test
       - run: npm run build
       - run: npm run spec:validate -- --strict
