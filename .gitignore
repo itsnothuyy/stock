@@ -5,6 +5,8 @@ node_modules/
 !.env.example
 dist/
 coverage/
+playwright-report/
+test-results/
 *.sqlite
 *.sqlite-*
 data/

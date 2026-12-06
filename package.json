@@ -11,6 +11,7 @@
     "sync:once": "node --experimental-strip-types src/service/market-data/sync-once.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test scripts/check-fixtures.ts tests/*.test.ts",
+    "test:browser": "playwright test",
     "build": "tsc --noEmit && vite build",
     "check:fixtures": "node --experimental-strip-types scripts/check-fixtures.ts",
     "spec:status": "openspec status --all",
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@fission-ai/openspec": "^2.2.0",
+    "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -32,6 +34,7 @@
   },
   "dependencies": {
     "decimal.js": "^10.6.0",
+    "lightweight-charts": "5.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "ws": "^8.23.1"

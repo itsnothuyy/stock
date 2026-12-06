@@ -13,6 +13,19 @@ The system SHALL provide a local read surface for BTCUSDT/1h candles and zone ev
 - **WHEN** the backend has committed BTCUSDT/1h candles and a current zone projection
 - **THEN** the chart displays the same candle series and zone geometry, with each event placed at its effective close time and with its source pivot time distinguishable
 
+#### Scenario: Chart conversion preserves causal timing
+- **WHEN** a zone event has a pivot open time earlier than its effective close time
+- **THEN** the marker is anchored to the closed bar containing the effective close, and the pivot and recognition close remain separate UTC timestamps in the readable event details
+- **AND** decimal prices and UTC millisecond times are converted for display only inside the chart adapter
+
+#### Scenario: Initial snapshot changes during loading
+- **WHEN** candle and zone snapshots have different durable event sequences
+- **THEN** the client retries a bounded number of times and, if they still disagree, shows the candles with no zone overlay and an explicit changing-data status
+
+#### Scenario: Zone history is visibly bounded
+- **WHEN** a confirmed zone is later invalidated
+- **THEN** its displayed price band ends on the invalidation bar, while candidate, touch, and invalidation actions remain distinguishable as events
+
 #### Scenario: No derived result is available
 - **WHEN** the backend has candles but analysis is warming up or rebuilding
 - **THEN** the chart displays the candles and an explicit analysis status without inventing a zone or treating unavailable analysis as an empty valid result

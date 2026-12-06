@@ -25,4 +25,7 @@ jobs:
       - name: Run fixture, market data, SQLite, zone, and local API tests
         run: npm test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Render chart against controlled HTTP and SQLite snapshots
+        run: npm run test:browser
       - run: npm run spec:validate -- --strict
