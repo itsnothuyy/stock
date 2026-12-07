@@ -1,6 +1,6 @@
 # Local BTCUSDT/1h read API
 
-The Node service listens on `127.0.0.1:4317`. During development, Vite proxies `/api` from `127.0.0.1:5173`; the React client is still a health scaffold. All routes are read-only and fixed to `BINANCE_SPOT:BTCUSDT/1h`. A supplied `venue`, `symbol`, or `interval` parameter must match that identity. Responses carry `apiVersion: 1`; there are no permissive CORS headers.
+The Node service listens on `127.0.0.1:4317`. During development, Vite proxies `/api` from `127.0.0.1:5173`. The React chart loads `/api/candles` and `/api/zones` on page open or manual refresh. All routes are read-only and fixed to `BINANCE_SPOT:BTCUSDT/1h`. A supplied `venue`, `symbol`, or `interval` parameter must match that identity. Responses carry `apiVersion: 1`; there are no permissive CORS headers.
 
 | Route | Result |
 | --- | --- |
@@ -13,4 +13,4 @@ The Node service listens on `127.0.0.1:4317`. During development, Vite proxies `
 
 Every durable SSE frame has `id: <event_log.sequence>` and a JSON envelope with `apiVersion`, `sequence`, `type`, `payload`, and `createdAtMs`. The durable types are `bar.committed`, `quality.changed`, `projection.updated`, and `projection.rebuilt`. A candle revision, meaningful quality change, or normal projection update commits its notification in the same SQLite transaction as its state. The existing correction replay transaction commits `projection.rebuilt` with the replacement generation. Event sequences can have gaps; clients should reload snapshots if they detect one.
 
-`candle.preview` frames have **no ID** and cannot be replayed. A `preview: null` frame clears the provisional candle. Preview is separate from the `candles` array, never enters SQLite, and never becomes a zone input. The chart and its snapshot/SSE reconciliation are tasks 4.2 and 4.3.
+`candle.preview` frames have **no ID** and cannot be replayed. A `preview: null` frame clears the provisional candle. Preview is separate from the `candles` array, never enters SQLite, and never becomes a zone input. The task 4.2 chart shows this preview in a separate labeled panel and waits for a manual refresh to show new data. Snapshot/SSE reconciliation is task 4.3.
