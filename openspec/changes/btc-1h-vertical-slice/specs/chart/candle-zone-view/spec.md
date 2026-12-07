@@ -54,6 +54,22 @@ The system SHALL combine an initial backend snapshot with subsequent local event
 - **WHEN** the chart reconnects after missing one or more publication events
 - **THEN** it reloads the current backend snapshot before resuming live updates, so stale zones do not remain visible
 
+#### Scenario: A publication races the snapshot subscription
+- **WHEN** a durable event commits after a coherent snapshot is read but before the chart subscribes
+- **THEN** the chart subscribes after that snapshot's sequence and reconciles the event without requiring manual refresh
+
+#### Scenario: A notification arrives during reconciliation
+- **WHEN** a newer durable event arrives while the chart reloads its snapshots
+- **THEN** the chart does not publish a snapshot older than that event and keeps only one reconciliation request active
+
+#### Scenario: A sequence gap or changing snapshot interrupts the view
+- **WHEN** a durable sequence is skipped or the candle and zone snapshots remain at different sequences after bounded retries
+- **THEN** the chart hides zone overlays, shows its changing or reconnecting state, and reloads coherent snapshots before showing zones again
+
+#### Scenario: Preview is cleared independently of committed data
+- **WHEN** the local stream sends an unsequenced `candle.preview` update followed by `preview: null`
+- **THEN** only the labeled provisional preview changes and clears; committed candles, zone events, and the durable sequence remain unchanged
+
 #### Scenario: Sequenced notifications can be resumed
 - **WHEN** committed candles, meaningful quality changes, normal projection updates, or replacement generations are published
 - **THEN** a durable event sequence identifies each committed notification and the local stream can resume strictly after a supplied sequence across a service restart

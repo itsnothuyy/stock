@@ -1,3 +1,5 @@
+import Decimal from "decimal.js";
+
 const HOUR_MS = 3_600_000;
 const SERIES = { venue: "BINANCE_SPOT", symbol: "BTCUSDT", interval: "1h" } as const;
 
@@ -148,6 +150,13 @@ function preview(value: unknown): Preview | null {
   return row as unknown as Preview;
 }
 
+export function parsePreviewNotification(value: unknown): Preview | null {
+  const row = record(value, "preview notification");
+  if (row.apiVersion !== 1) throw new Error("Preview notification has an unsupported API version");
+  identity(row, "preview notification");
+  return preview(row.preview);
+}
+
 function quality(value: unknown): Quality | null {
   if (value === null) return null;
   const row = record(value, "quality");
@@ -230,7 +239,7 @@ async function getJson(url: string, signal?: AbortSignal, fetcher: typeof fetch 
   return response.json() as Promise<unknown>;
 }
 
-/** Task 4.2 loads a coherent manual snapshot; task 4.3 adds SSE reconciliation. */
+/** A matching pair is the only snapshot that can expose a zone generation. */
 export async function loadSnapshots(signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<LoadedSnapshots> {
   let latestCandles: CandleSnapshot | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -244,4 +253,3 @@ export async function loadSnapshots(signal?: AbortSignal, fetcher: typeof fetch 
   }
   return { kind: "changing", candles: latestCandles! };
 }
-import Decimal from "decimal.js";

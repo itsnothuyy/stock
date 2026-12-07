@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -36,7 +36,35 @@ function verify(db: DatabaseSync, candle: ClosedCandle): void {
     updatedAtMs: candle.closeTimeMs + 1 });
 }
 
+async function installControlledEventSource(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    class ControlledEventSource extends EventTarget {
+      onopen: ((event: Event) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      closed = false;
+      readonly url: string;
+      constructor(url: string) {
+        super();
+        this.url = url;
+        streams.push(this);
+        queueMicrotask(() => { if (!this.closed) this.onopen?.(new Event("open")); });
+      }
+      close(): void { this.closed = true; }
+      fail(): void { this.onerror?.(new Event("error")); }
+      preview(value: object | null): void {
+        this.dispatchEvent(new MessageEvent("candle.preview", { data: JSON.stringify({
+          apiVersion: 1, venue: "BINANCE_SPOT", symbol: "BTCUSDT", interval: "1h", preview: value,
+        }) }));
+      }
+    }
+    const streams: ControlledEventSource[] = [];
+    Object.defineProperty(window, "EventSource", { value: ControlledEventSource, configurable: true });
+    (window as typeof window & { __atlasStreams: ControlledEventSource[] }).__atlasStreams = streams;
+  });
+}
+
 test("real SQLite snapshots render causal chart geometry, preview, warming, and rebuilding", async ({ page }) => {
+  await installControlledEventSource(page);
   const directory = mkdtempSync(join(tmpdir(), "atlas-browser-chart-"));
   const db = openDatabase(join(directory, "atlas.sqlite"));
   const previewOpenTimeMs = fixture.committed.at(-1)!.openTimeMs + HOUR_MS;
@@ -112,6 +140,7 @@ test("real SQLite snapshots render causal chart geometry, preview, warming, and 
 });
 
 test("empty snapshots and failed refresh have clear states", async ({ page }) => {
+  await installControlledEventSource(page);
   const identity = { venue: "BINANCE_SPOT", symbol: "BTCUSDT", interval: "1h" };
   let fail = false;
   await page.route("**/api/**", async (route) => {
@@ -133,4 +162,67 @@ test("empty snapshots and failed refresh have clear states", async ({ page }) =>
   fail = true;
   await page.getByRole("button", { name: "Refresh snapshot" }).click();
   await expect(page.getByRole("alert")).toContainText("Local API unavailable");
+});
+
+test("reconnect after a missed rebuild removes the previous generation without manual refresh", async ({ page }) => {
+  await installControlledEventSource(page);
+  const directory = mkdtempSync(join(tmpdir(), "atlas-browser-reconnect-"));
+  const db = openDatabase(join(directory, "atlas.sqlite"));
+  const http = createAtlasHttpServer(db);
+  try {
+    for (let index = 0; index < 400; index += 1) store(db, flat(index));
+    for (const candle of fixture.committed) store(db, candle);
+    verify(db, fixture.committed.at(-1)!);
+    expect(refreshZoneProjection(db, fixture.committed.at(-1)!.closeTimeMs + 1).generation).toBe(1);
+    await new Promise<void>((resolve, reject) => {
+      http.server.once("error", reject);
+      http.server.listen(0, "127.0.0.1", resolve);
+    });
+    const baseUrl = `http://127.0.0.1:${(http.server.address() as AddressInfo).port}`;
+    await page.route("**/api/**", async (route) => {
+      const target = new URL(route.request().url());
+      const response = await fetch(`${baseUrl}${target.pathname}${target.search}`);
+      await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+    });
+    await page.goto("/");
+    await expect(page.locator(".event-list li")).toHaveCount(4);
+    await expect(page.locator("rect[data-zone-phase]")).toHaveCount(2);
+    const initialSequence = await page.locator(".status-row").textContent();
+
+    const previewOpenTimeMs = fixture.committed.at(-1)!.openTimeMs + HOUR_MS;
+    await page.evaluate((openTimeMs) => {
+      const streams = (window as typeof window & { __atlasStreams: Array<{ preview: (value: object | null) => void }> }).__atlasStreams;
+      streams[0]!.preview({ venue: "BINANCE_SPOT", symbol: "BTCUSDT", interval: "1h",
+        openTimeMs, closeTimeMs: openTimeMs + 3_600_000 - 1, eventTimeMs: openTimeMs + 1,
+        open: "40000", high: "40003", low: "39998", close: "40001", baseVolume: "2",
+        closed: false, source: "websocket" });
+    }, previewOpenTimeMs);
+    await expect(page.getByRole("region", { name: "Unverified preview" })).toContainText(new Date(previewOpenTimeMs).toISOString());
+    await page.evaluate(() => {
+      (window as typeof window & { __atlasStreams: Array<{ preview: (value: null) => void }> }).__atlasStreams[0]!.preview(null);
+    });
+    await expect(page.getByRole("region", { name: "Unverified preview" })).toContainText("No provisional candle");
+    expect(await page.locator(".status-row").textContent()).toBe(initialSequence);
+
+    // An equal low removes the approved fixture's strict pivot and all four old events.
+    store(db, { ...fixture.committed[19]!, low: "39994" }, "correction");
+    expect(refreshZoneProjection(db, fixture.committed.at(-1)!.closeTimeMs + 2).generation).toBe(2);
+    await page.evaluate(() => {
+      (window as typeof window & { __atlasStreams: Array<{ fail: () => void }> }).__atlasStreams[0]!.fail();
+    });
+    await expect(page.getByText("Live updates reconnecting. Zone overlays are hidden.")).toBeVisible();
+    await expect(page.locator("rect[data-zone-phase]")).toHaveCount(0);
+    await expect(page.locator(".status-row")).toContainText("Generation: 2");
+    await expect(page.locator(".event-list li")).toHaveCount(0);
+    await expect(page.locator(".status-row")).toContainText("Projection: ready");
+    const secondUrl = await page.evaluate(() => {
+      return (window as typeof window & { __atlasStreams: Array<{ url: string }> }).__atlasStreams[1]?.url;
+    });
+    expect(secondUrl).toMatch(/\/api\/events\?after=\d+$/);
+  } finally {
+    http.events.closeAll();
+    if (http.server.listening) await new Promise<void>((resolve) => http.server.close(() => resolve()));
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
