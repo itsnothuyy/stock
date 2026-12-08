@@ -26,6 +26,6 @@ jobs:
         run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - name: Render chart against controlled HTTP and SQLite snapshots
+      - name: Reconcile chart against controlled HTTP, event stream, and SQLite snapshots
         run: npm run test:browser
       - run: npm run spec:validate -- --strict
