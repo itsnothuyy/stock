@@ -26,4 +26,4 @@ Local run on 2026-12-09 at test commit `d69106703041d29f391cbe9a622cad2ba47ae0aa
 | `npm run spec:validate -- --strict` | Exit 0; 1 change passed. |
 | `git diff --check` | Exit 0. |
 
-CI on the PR head: pending. Task 5.1 stays open until CI passes on the final commit.
+The [GitHub Actions `verify` job](https://github.com/itsnothuyy/stock/actions/runs/48289411649/job/148252624747) passed in 1m17s on PR #20 head `315a519b2d3dd527b9a0baf9c2a8f047c6e37d65`, which contains the test and this evidence note. The task-completion marker is a subsequent documentation-only commit; its final CI result is recorded in the PR description.
