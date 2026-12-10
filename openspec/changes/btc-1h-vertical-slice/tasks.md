@@ -33,7 +33,7 @@ These checkboxes track implementation work. No MVP acceptance check is complete 
 ## 5. End-to-end milestone verification
 
 - [x] 5.1 Run a controlled-feed end-to-end test through real SQLite, pure analysis, and local API; record evidence that valid BTCUSDT/1h bars persist, unfinished bars produce no event, and approved fixtures produce the expected causal events. [MVP-1, MVP-2, MVP-3]
-- [ ] 5.2 Run a browser end-to-end test against the local service, including restart and a corrected historical bar; record evidence that chart candles and zones match the backend, restart preserves current state, and correction visibly replaces the prior generation. [MVP-4, MVP-5, MVP-6]
+- [x] 5.2 Run a browser end-to-end test against the local service, including restart and a corrected historical bar; record evidence that chart candles and zones match the backend, restart preserves current state, and correction visibly replaces the prior generation. [MVP-4, MVP-5, MVP-6]
 - [ ] 5.3 Run a separate live smoke test using the public Binance Spot BTCUSDT/1h endpoint; record the fetch time, venue, returned closed-bar identity, validation outcome, and SQLite row identity, or record the failure without claiming the milestone complete. [MVP-1]
 - [ ] 5.4 Record the observed result and link to evidence for each of the six roadmap checks, review the implementation diff, and write a short input-to-output teach-back with what tests establish and what remains unknown; verify no check is marked complete without evidence. [MVP-1, MVP-2, MVP-3, MVP-4, MVP-5, MVP-6]
 

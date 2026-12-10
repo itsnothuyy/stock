@@ -23,4 +23,6 @@ This is executable evidence for **MVP-4, MVP-5 and MVP-6**. The browser checks e
 | `npm run spec:validate -- --strict` | Exit 0; 1 change passed. |
 | `git diff --check` | Exit 0. |
 
-CI result for the PR head will be recorded in the PR description after its final run. Task 5.2 remains unchecked until then.
+## CI
+
+PR #21 at commit `62c88c1fa2d2d410a020ab416ab4982b3d699588`: [`verify` passed in 1m9s](https://github.com/itsnothuyy/stock/actions/runs/48545480404/job/149148360602). This run covered the implementation, browser test, and the initial evidence note. The final documentation commit will receive its own CI run before task handoff.
