@@ -1,13 +1,14 @@
-import { resolve } from "node:path";
+import type { AddressInfo } from "node:net";
 import { createAtlasHttpServer } from "./api/http-server.ts";
 import { openDatabase } from "./storage/sqlite.ts";
 import { MarketDataCoordinator } from "./market-data/coordinator.ts";
 import { isMarketDataEnabled } from "./market-data/mode.ts";
 import { refreshZoneProjection } from "./projection/zone-projection.ts";
+import { atlasDatabasePath, atlasPort } from "./runtime-config.ts";
 
 const host = "127.0.0.1";
-const port = 4317;
-const database = openDatabase(resolve("data/atlas.sqlite"));
+const port = atlasPort(process.env.ATLAS_PORT);
+const database = openDatabase(atlasDatabasePath(process.env.ATLAS_DB_PATH));
 try {
   const projection = refreshZoneProjection(database, Date.now());
   console.info(`[analysis] startup projection=${projection.status} bars=${projection.processedBars}`);
@@ -25,7 +26,8 @@ marketData = isMarketDataEnabled(process.env.ATLAS_MARKET_DATA)
     },
   }) : null;
 http.server.listen(port, host, () => {
-  console.info(`Atlas service listening on http://${host}:${port}`);
+  const actualPort = (http.server.address() as AddressInfo).port;
+  console.info(`Atlas service listening on http://${host}:${actualPort}`);
   if (marketData) marketData.start();
   else console.info("Atlas market data is disabled (ATLAS_MARKET_DATA=off)");
 });

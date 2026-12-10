@@ -2,20 +2,23 @@ import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { openDatabase } from "../storage/sqlite.ts";
+import { atlasDatabasePath, atlasPort } from "../runtime-config.ts";
 import { backfillClosedHours, type BackfillResult } from "./backfill.ts";
 import type { KlineFetch } from "./binance-rest.ts";
 import { chooseSyncRange } from "./sync-range.ts";
 import { refreshZoneProjection } from "../projection/zone-projection.ts";
 
-/** Refuse a manual sync while the local HTTP service can access the same SQLite file. */
+/** Refuse a manual sync while the configured local HTTP service may access the same SQLite file. */
 export async function assertServiceStopped(probe: typeof fetch = fetch): Promise<void> {
+  const port = atlasPort(process.env.ATLAS_PORT);
+  if (port === 0) throw new Error("Cannot check whether the Atlas service is stopped with ATLAS_PORT=0");
   try {
-    await probe("http://127.0.0.1:4317/api/health", { signal: AbortSignal.timeout(1_000) });
+    await probe(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1_000) });
   } catch (error) {
     if (error instanceof TypeError && (error.cause as { code?: string } | undefined)?.code === "ECONNREFUSED") return;
     throw new Error(`Cannot establish that the Atlas service is stopped: ${String(error)}`);
   }
-  throw new Error("Stop the Atlas service before running sync:once (port 4317 is active)");
+  throw new Error(`Stop the Atlas service before running sync:once (port ${port} is active)`);
 }
 
 export async function syncOnce(database: DatabaseSync, nowMs: number, fetchImpl?: KlineFetch): Promise<BackfillResult | null> {
@@ -31,7 +34,7 @@ export async function syncOnce(database: DatabaseSync, nowMs: number, fetchImpl?
 
 async function main(): Promise<void> {
   await assertServiceStopped();
-  const database = openDatabase(resolve("data/atlas.sqlite"));
+  const database = openDatabase(atlasDatabasePath(process.env.ATLAS_DB_PATH));
   try {
     const result = await syncOnce(database, Date.now());
     console.info(JSON.stringify(result ?? { message: "No settled closed hour is available" }, null, 2));
